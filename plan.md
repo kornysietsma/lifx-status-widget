@@ -227,11 +227,11 @@ Dependencies:
   - Re-running `./install.sh` while the app is running works. If it doesn't, document the "quit first" requirement.
 
 ### Step 13: Documentation
-- [ ] `README.md`: what it is, the warnings, installation, `setup`, the config file reference, CLI usage and a screenshot of the menu.
-- [ ] `docs/architecture.md`: the crates, modules and threading, with a mermaid sequence diagram (validated with the mermaid skill).
-- [ ] `docs/lifx-lan-notes.md`: target byte order, source and sequence matching, retries, discovery de-duplication, setting the colour before powering on, HSBK ranges, and the lifx-core API shape.
-- [ ] `docs/implementation-details.md`: the tray-icon, muda and tao gotchas that were carried over or newly found.
-- [ ] `docs/future_expansions.md`: the deferred list from the spec, plus anything deferred along the way.
+- [x] `README.md`: what it is, the warnings, installation, `setup`, the config file reference, CLI usage and a screenshot of the menu.
+- [x] `docs/architecture.md`: the crates, modules and threading, with a mermaid sequence diagram (validated with the mermaid skill).
+- [x] `docs/lifx-lan-notes.md`: target byte order, source and sequence matching, retries, discovery de-duplication, setting the colour before powering on, HSBK ranges, and the lifx-core API shape.
+- [x] `docs/implementation-details.md`: the tray-icon, muda and tao gotchas that were carried over or newly found.
+- [x] `docs/future_expansions.md`: the deferred list from the spec, plus anything deferred along the way.
 - **Verify:** the documented commands are run as written once. Links resolve, and the mermaid diagram renders.
 
 ### Step 14: Final acceptance
