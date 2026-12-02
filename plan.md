@@ -50,6 +50,7 @@ Dependencies:
 - The messages used are `GetService`/`StateService { service, port }`, `GetLabel`/`StateLabel`, `LightGet`/`LightState { color, power, label, .. }`, `LightSetColor { reserved, color: HSBK, duration }`, `LightSetPower { level: u16, duration }` and `Acknowledgement { seq }`.
 - **`target` is a `u64` holding the MAC in little-endian byte order**: MAC bytes `d0 73 d5 5b c3 8d` give `u64::from_le_bytes([0xd0,0x73,0xd5,0x5b,0xc3,0x8d,0,0])`. A device's MAC comes from `raw.frame_addr.target` in its `StateService` reply. This is the easiest thing to get wrong, so `mac.rs` round-trips it in a unit test.
 - `source` must be non-zero so that bulbs reply by unicast. Pick it at random once per `Client`. `sequence` is a wrapping `u8` that increments on every request. A reply is accepted only if its `source` and `sequence` match the request. Anything else is ignored, so stale replies from a previous timed-out attempt can't confuse later requests.
+- **`RawMessage::unpack` can panic on junk.** It `assert!`s the protocol number and the addressable bit, and slices the buffer by the packet's claimed size. `protocol::decode` checks those header fields first, so stray UDP traffic can't crash the app.
 - Use `LightSetPower` (type 117, which takes a duration), not device `SetPower` (type 21).
 - Discovery: a broadcast `GetService` to `255.255.255.255:56700` from a socket with `set_broadcast(true)`. A device may reply more than once, so de-duplicate by MAC and keep only `service == UDP` with a non-zero `port`.
 
@@ -122,8 +123,8 @@ Dependencies:
   - `display_rgb` for cyan at 0.5 is bright cyan, not muddy
 
 ### Step 4: MAC handling and protocol encoding
-- [ ] `mac.rs`: `Mac([u8;6])` parsing (colon, dash and bare forms), `Display` and serde were pulled forward into Step 2 for config validation. Still to do: `to_target() -> u64` and `from_target(u64)`, both little-endian.
-- [ ] `protocol.rs`: `encode(msg, target: Option<Mac>, source, seq, ack, res) -> Vec<u8>` and `decode(&[u8]) -> Option<(FrameInfo{source, seq, target: Mac}, Message)>`, plus small constructors for each message used.
+- [x] `mac.rs`: `Mac([u8;6])` parsing (colon, dash and bare forms), `Display` and serde were pulled forward into Step 2 for config validation. Still to do: `to_target() -> u64` and `from_target(u64)`, both little-endian.
+- [x] `protocol.rs`: `encode(msg, target: Option<Mac>, source, seq, ack, res) -> Vec<u8>` and `decode(&[u8]) -> Option<(FrameInfo{source, seq, target: Mac}, Message)>`, plus small constructors for each message used.
 - **Verify:** unit tests cover:
   - parsing and formatting a MAC in both forms
   - `to_target` for `d0:73:d5:5b:c3:8d` equals `0x8dc35bd573d0`, and the reverse

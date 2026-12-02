@@ -9,6 +9,7 @@
 pub mod color;
 pub mod config;
 pub mod mac;
+pub mod protocol;
 pub mod status;
 
 pub use color::Hsbk;
@@ -21,4 +22,7 @@ pub use status::{Matched, StatusRef, match_state};
 pub enum Error {
     #[error("config error: {0}")]
     Config(String),
+    /// Failed to encode a packet (should not happen in practice).
+    #[error("protocol error: {0}")]
+    Protocol(String),
 }

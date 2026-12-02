@@ -8,6 +8,22 @@ use serde::{Deserialize, Deserializer};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Mac(pub [u8; 6]);
 
+impl Mac {
+    /// The `target` field of a LIFX frame: the six MAC bytes in order,
+    /// read as a little-endian `u64` (top two bytes zero). So
+    /// `d0:73:d5:5b:c3:8d` is `0x8dc35bd573d0`.
+    pub fn to_target(self) -> u64 {
+        let [a, b, c, d, e, f] = self.0;
+        u64::from_le_bytes([a, b, c, d, e, f, 0, 0])
+    }
+
+    /// Inverse of [`Mac::to_target`]; the top two bytes are ignored.
+    pub fn from_target(target: u64) -> Mac {
+        let [a, b, c, d, e, f, _, _] = target.to_le_bytes();
+        Mac([a, b, c, d, e, f])
+    }
+}
+
 impl FromStr for Mac {
     type Err = String;
 
@@ -61,6 +77,12 @@ mod tests {
     #[test]
     fn displays_lowercase_colon_form() {
         assert_eq!(OFFICE.to_string(), "d0:73:d5:5b:c3:8d");
+    }
+
+    #[test]
+    fn target_is_little_endian_u64() {
+        assert_eq!(OFFICE.to_target(), 0x8dc3_5bd5_73d0);
+        assert_eq!(Mac::from_target(0x8dc3_5bd5_73d0), OFFICE);
     }
 
     #[test]
