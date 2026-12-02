@@ -80,7 +80,9 @@ Dependencies:
 
 ### Icon (`icon.rs`): drawn in code
 
-- `render_bulb(size_px: u32, style: BulbStyle) -> Vec<u8>` (RGBA), where `BulbStyle` is `Filled(Rgb) | Outline(Rgb) | OutlineWithSlash(Rgb)`.
+- `render_bulb(size_px: u32, style: BulbStyle) -> Vec<u8>` (RGBA), where `BulbStyle` is `Filled(Rgb) | Outline | Unreachable`. The outline colour is fixed grey. Filled bulbs get a darker rim so pale colours still show on a light menu bar.
+- `WidgetState` (`Starting | Lit { status: Option<usize>, color } | Off | Unreachable | NotSetUp`) lives in `icon.rs`. `Lit` carries the bulb's actual colour, and `status: None` means Custom. A config error is shown as a separate flag on the menu, not as a `WidgetState`.
+- The widget crate has a `lib.rs` holding the pure modules (`icon`, and later `menu` and the worker's decision logic), so that the example and tests can reach them. `main.rs` holds only the event-loop plumbing.
 - The shape is built from simple signed-distance primitives: a circle for the glass, a tapered neck (trapezoid) and two or three horizontal bars for the screw base. Pixels are 4× supersampled for antialiasing. The base is always drawn in neutral grey.
 - Render at 36 px (18 pt @2x) and pass the result to `tray_icon::Icon::from_rgba`. **Not** a template image, so it doesn't adapt automatically to light and dark menu bars. The outline therefore uses a mid-grey with a darker edge, which reads acceptably on both.
 - Display colour from HSBK: HSV→RGB with brightness forced to at least 0.85, so a dim bulb still shows a recognisable hue. Saturation below 0.1 is drawn as a warm white.
@@ -167,8 +169,8 @@ Dependencies:
     - `setup --ip <bulb ip>` works
 
 ### Step 8: Icon rendering
-- [ ] `crates/widget/src/icon.rs`: `render_bulb`, plus `icon_for(&WidgetState, &Config) -> BulbStyle`.
-- [ ] `examples/render_icons.rs` writes `target/icons/*.png` (each status colour, plus Custom, Off and Unreachable) and `target/icons/AppIcon.iconset/`.
+- [x] `crates/widget/src/icon.rs`: `render_bulb`, plus `icon_for(&WidgetState, &Config) -> BulbStyle`.
+- [x] `examples/render_icons.rs` writes `target/icons/*.png` (each status colour, plus Custom, Off and Unreachable) and `target/icons/AppIcon.iconset/`.
 - **Verify:**
   - Unit tests:
     - the buffer length is `size²×4`
@@ -177,7 +179,7 @@ Dependencies:
     - the centre of `Outline` is transparent
     - `icon_for` maps each `WidgetState` to the expected style
   - Manual: `cargo run -p widget --example render_icons`, then open the PNGs. Check they're legible on light and dark backgrounds at 18 pt.
-- [ ] Run `iconutil -c icns target/icons/AppIcon.iconset -o crates/widget/assets/icon.icns` and commit the `.icns`.
+- [x] Run `iconutil -c icns target/icons/AppIcon.iconset -o crates/widget/assets/icon.icns` and commit the `.icns`.
 
 ### Step 9: Widget skeleton: tray icon and static menu
 - [ ] Copy and strip the MPD `main.rs` scaffolding:

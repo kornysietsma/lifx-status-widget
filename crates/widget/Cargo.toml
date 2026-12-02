@@ -8,3 +8,6 @@ readme = "../../README.md"
 
 [dependencies]
 lifx-status = { path = "../lifx-status" }
+
+[dev-dependencies]
+png = "0.18.1"
