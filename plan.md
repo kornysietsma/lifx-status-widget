@@ -73,7 +73,7 @@ Dependencies:
 
 - Main thread: the `tao` event loop. It owns the `TrayIcon` and `Menu`, calls `set_activation_policy(Accessory)` (needed together with `LSUIElement`; see the MPD notes), and handles `UserEvent::State(WidgetState)` from the worker. Menu click events are forwarded into the event loop through the proxy, as in the MPD app.
 - Worker thread: owns the `Client`, `Config`, the config file's mtime and the `Bulb`. It runs a loop on `rx.recv_timeout(poll_interval)`, where a timeout means "poll". Its commands are `Set(StatusId)` and `Refresh`.
-  - On every iteration it first checks the config mtime. If the file has changed, it reloads the config. If it reloaded, it sends `UserEvent::Config(statuses)` so that main rebuilds the menu.
+  - On every iteration it first checks the config mtime. If the file has changed, it reloads the config. **A broken config at runtime keeps the previous settings** (including the bulb) and only sets the error flag, so a typo doesn't make the widget say "not set up". Only a broken config at startup falls back to the defaults. The menu row therefore reads "⚠ Config error (see log)". If it reloaded, it sends `UserEvent::Config(statuses)` so that main rebuilds the menu.
   - After a `Set`, it reads the bulb back straight away.
   - It sends `UserEvent::State(WidgetState)`, where `WidgetState` is `Status(id) | Custom(Hsbk) | Off | Unreachable | NotSetUp | ConfigError(..)`.
 - Optimistic UI: when a status is clicked, main updates the icon and check state immediately and then sends `Set` to the worker. The read-back that follows corrects it if necessary. Because the menu can't change while it is open (see the MPD notes), there are no races to handle.
@@ -200,13 +200,13 @@ Dependencies:
   - Manual: the menu looks right, with readable coloured dots.
 
 ### Step 11: Worker thread, polling and live state
-- [ ] `worker.rs`, as in "Widget threading": the `Set`/`Refresh` commands, the `recv_timeout` poll loop, config mtime reload (re-finding happens inside the client), and `UserEvent::State`/`UserEvent::Config` sent through `EventLoopProxy`.
-- [ ] `main.rs`:
+- [x] `worker.rs`, as in "Widget threading": the `Set`/`Refresh` commands, the `recv_timeout` poll loop, config mtime reload (re-finding happens inside the client), and `UserEvent::State`/`UserEvent::Config` sent through `EventLoopProxy`.
+- [x] `main.rs`:
   - on a status click, apply the optimistic state and send `Set`
   - Refresh sends `Refresh`
   - on `UserEvent::State`, update the icon, tooltip and menu, but only when the state has changed
   - on `UserEvent::Config`, rebuild the menu
-- [ ] Optional, only if `tao` exposes it cheaply: send `Refresh` when the Mac wakes. Otherwise skip it and note that in `docs/future_expansions.md`.
+- [x] ~~Optional: send `Refresh` when the Mac wakes.~~ Skipped: `tao` has no wake event, and the 30 s poll covers it. To be noted in `docs/future_expansions.md`. Otherwise skip it and note that in `docs/future_expansions.md`.
 - **Verify:**
   - Unit tests: extract the worker's decision logic into a pure function, for example `fn next_state(poll_result, &Config) -> WidgetState`, and test the mapping from client results and errors to `WidgetState`. Also test that mtime-based reload triggers only when the mtime has changed.
   - Manual, against the real bulb:

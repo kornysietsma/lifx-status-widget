@@ -9,9 +9,11 @@
 
 use std::fs::{self, OpenOptions};
 use std::path::PathBuf;
+use std::sync::mpsc;
 
 use anyhow::{Context, Result};
-use lifx_status::{Config, StatusRef};
+use lifx_status::Config;
+use lifx_status::config::StatusDef;
 use log::{error, info};
 use simplelog::{Config as LogConfig, LevelFilter, WriteLogger};
 use tao::event::Event;
@@ -21,6 +23,7 @@ use tray_icon::menu::MenuEvent;
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use widget::icon::{BulbStyle, WidgetState, icon_for, render_bulb};
 use widget::menu::{self, Click};
+use widget::worker::{self, Command, Update};
 
 /// Menu-bar icon size in pixels: 18pt at @2x.
 const ICON_PX: u32 = 36;
@@ -63,17 +66,32 @@ fn tray_icon(style: BulbStyle) -> Result<Icon> {
     Icon::from_rgba(render_bulb(ICON_PX, style), ICON_PX, ICON_PX).context("building tray icon")
 }
 
-/// Show `state` in the tray: icon, tooltip and menu.
-fn show(tray: &TrayIcon, state: &WidgetState, config: &Config, config_error: bool) -> Result<()> {
-    let rows = menu::model(state, &config.statuses, config_error);
-    tray.set_icon(Some(tray_icon(icon_for(state))?))?;
-    tray.set_tooltip(Some(menu::tooltip(&rows)))?;
-    tray.set_menu(Some(Box::new(menu::render(&rows)?)));
-    Ok(())
+/// What the tray currently shows.
+struct View {
+    state: WidgetState,
+    statuses: Vec<StatusDef>,
+    config_error: bool,
+}
+
+impl View {
+    /// Redraw icon, tooltip and menu. Errors are logged, not fatal.
+    fn show(&self, tray: &TrayIcon) {
+        let rows = menu::model(&self.state, &self.statuses, self.config_error);
+        let result = (|| -> Result<()> {
+            tray.set_icon(Some(tray_icon(icon_for(&self.state))?))?;
+            tray.set_tooltip(Some(menu::tooltip(&rows)))?;
+            tray.set_menu(Some(Box::new(menu::render(&rows)?)));
+            Ok(())
+        })();
+        if let Err(e) = result {
+            error!("updating tray: {e:#}");
+        }
+    }
 }
 
 enum UserEvent {
     Menu(MenuEvent),
+    Worker(Update),
 }
 
 fn main() -> Result<()> {
@@ -97,43 +115,59 @@ fn main() -> Result<()> {
         .build()
         .context("building tray icon")?;
 
-    // Step 10: a hard-coded state, updated locally on clicks, so the menu
-    // can be checked by eye. Step 11 replaces this with the worker thread.
-    let config = Config::default();
-    let state = WidgetState::Lit {
-        status: Some(1),
-        color: config.statuses[1].hsbk(),
+    let mut view = View {
+        state: WidgetState::Starting,
+        statuses: Vec::new(),
+        config_error: false,
     };
-    show(&tray, &state, &config, false)?;
+    view.show(&tray);
+
+    // The worker owns all network I/O; see worker.rs.
+    let (tx, rx) = mpsc::channel::<Command>();
+    let proxy = event_loop.create_proxy();
+    let path = Config::default_path();
+    info!("config: {}", path.display());
+    std::thread::spawn(move || {
+        worker::run(path, rx, move |update| {
+            let _ = proxy.send_event(UserEvent::Worker(update));
+        });
+    });
 
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
-        let Event::UserEvent(UserEvent::Menu(e)) = event else {
+        let Event::UserEvent(event) = event else {
             return;
         };
-        match menu::click_for(e.id.as_ref()) {
-            Some(Click::Quit) => {
-                info!("Quit selected, exiting");
-                *control_flow = ControlFlow::Exit;
-            }
-            Some(Click::Status(s)) => {
-                info!("picked {}", config.status_name(s));
-                let state = match config.status_def(s) {
-                    Some(def) => WidgetState::Lit {
-                        status: match s {
-                            StatusRef::Configured(i) => Some(i),
-                            StatusRef::Off => None,
-                        },
-                        color: def.hsbk(),
-                    },
-                    None => WidgetState::Off,
-                };
-                if let Err(err) = show(&tray, &state, &config, false) {
-                    error!("updating tray: {err:#}");
+        match event {
+            UserEvent::Menu(e) => match menu::click_for(e.id.as_ref()) {
+                Some(Click::Quit) => {
+                    info!("Quit selected, exiting");
+                    *control_flow = ControlFlow::Exit;
+                }
+                Some(Click::Status(s)) => {
+                    // Show the choice straight away; the worker's read-back
+                    // after setting corrects it if the bulb disagrees.
+                    view.state = worker::optimistic(s, &view.statuses);
+                    view.show(&tray);
+                    let _ = tx.send(Command::Set(s));
+                }
+                Some(Click::Refresh) => {
+                    let _ = tx.send(Command::Refresh);
+                }
+                None => error!("unknown menu id {:?}", e.id),
+            },
+            UserEvent::Worker(Update::State(state)) => {
+                if state != view.state {
+                    info!("state: {state:?}");
+                    view.state = state;
+                    view.show(&tray);
                 }
             }
-            Some(Click::Refresh) => info!("refresh (not wired up yet)"),
-            None => error!("unknown menu id {:?}", e.id),
+            UserEvent::Worker(Update::Config { statuses, error }) => {
+                view.statuses = statuses;
+                view.config_error = error;
+                view.show(&tray);
+            }
         }
     });
 }

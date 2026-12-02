@@ -63,7 +63,7 @@ pub fn click_for(id: &str) -> Option<Click> {
 }
 
 /// Build the menu rows for the current state. `config_error` is shown as an
-/// extra header when the config file is broken (the defaults are in use).
+/// extra header when the config file is broken (previous or default settings are in use).
 pub fn model(state: &WidgetState, statuses: &[StatusDef], config_error: bool) -> Vec<Row> {
     let current = current_status(state, statuses);
     let header = match state {
@@ -79,7 +79,7 @@ pub fn model(state: &WidgetState, statuses: &[StatusDef], config_error: bool) ->
 
     let mut rows = vec![Row::Header(header)];
     if config_error {
-        rows.push(Row::Header("⚠ Config error, using defaults".into()));
+        rows.push(Row::Header("⚠ Config error (see log)".into()));
     }
     rows.push(Row::Separator);
     for (i, s) in statuses.iter().enumerate() {
@@ -282,10 +282,7 @@ mod tests {
     #[test]
     fn config_error_adds_a_second_header() {
         let rows = model(&WidgetState::Off, &statuses(), true);
-        assert_eq!(
-            rows[1],
-            Row::Header("⚠ Config error, using defaults".into())
-        );
+        assert_eq!(rows[1], Row::Header("⚠ Config error (see log)".into()));
         assert_eq!(
             model(&WidgetState::Off, &statuses(), false)[1],
             Row::Separator
