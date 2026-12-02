@@ -1,5 +1,6 @@
 //! Status names and lookup.
 
+use crate::color::{Hsbk, WHITE_SATURATION};
 use crate::config::{Config, StatusDef};
 
 /// A status the bulb can be set to: one of the configured ones, or the
@@ -54,9 +55,168 @@ impl Config {
     }
 }
 
+impl StatusDef {
+    pub fn hsbk(&self) -> Hsbk {
+        Hsbk {
+            hue_deg: self.hue,
+            sat: self.saturation,
+            bri: self.brightness,
+            kelvin: self.kelvin,
+        }
+    }
+}
+
+/// What the bulb's reported state corresponds to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Matched {
+    /// A configured status, or Off.
+    Known(StatusRef),
+    /// On, but not any configured colour (e.g. set from the phone app).
+    Custom,
+}
+
+// Tolerances absorb rounding through the bulb's 16-bit HSBK.
+const HUE_TOLERANCE_DEG: f32 = 5.0;
+const UNIT_TOLERANCE: f32 = 0.05;
+const KELVIN_TOLERANCE: u16 = 100;
+
+/// Map the bulb's power level and colour to a status. Power 0 is Off whatever
+/// the colour; otherwise the first configured status within tolerance wins.
+pub fn match_state(power: u16, color: &Hsbk, statuses: &[StatusDef]) -> Matched {
+    if power == 0 {
+        return Matched::Known(StatusRef::Off);
+    }
+    statuses
+        .iter()
+        .position(|s| colors_match(&s.hsbk(), color))
+        .map_or(Matched::Custom, |i| {
+            Matched::Known(StatusRef::Configured(i))
+        })
+}
+
+fn colors_match(want: &Hsbk, got: &Hsbk) -> bool {
+    let close = |a: f32, b: f32| (a - b).abs() <= UNIT_TOLERANCE;
+    if !close(want.sat, got.sat) || !close(want.bri, got.bri) {
+        return false;
+    }
+    if want.sat <= WHITE_SATURATION {
+        // White: hue is meaningless, colour temperature is what you see.
+        want.kelvin.abs_diff(got.kelvin) <= KELVIN_TOLERANCE
+    } else {
+        let diff = (want.hue_deg - got.hue_deg).rem_euclid(360.0);
+        diff.min(360.0 - diff) <= HUE_TOLERANCE_DEG
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn color(hue_deg: f32, sat: f32, bri: f32, kelvin: u16) -> Hsbk {
+        Hsbk {
+            hue_deg,
+            sat,
+            bri,
+            kelvin,
+        }
+    }
+
+    fn matched(c: &Config, power: u16, col: Hsbk) -> Option<&str> {
+        match match_state(power, &col, &c.statuses) {
+            Matched::Known(s) => Some(c.status_name(s)),
+            Matched::Custom => None,
+        }
+    }
+
+    #[test]
+    fn power_zero_is_off_whatever_the_colour() {
+        let c = Config::default();
+        assert_eq!(matched(&c, 0, color(36.0, 1.0, 0.5, 3500)), Some("Off"));
+    }
+
+    #[test]
+    fn exact_colour_matches_its_status() {
+        let c = Config::default();
+        assert_eq!(
+            matched(&c, 65535, color(36.0, 1.0, 0.5, 3500)),
+            Some("Meeting")
+        );
+    }
+
+    #[test]
+    fn hue_wraps_around_zero() {
+        let c = Config::default();
+        assert_eq!(
+            matched(&c, 65535, color(359.0, 1.0, 0.5, 3500)),
+            Some("Do Not Disturb")
+        );
+        assert_eq!(
+            matched(&c, 65535, color(355.0, 1.0, 0.5, 3500)),
+            Some("Do Not Disturb")
+        );
+        assert_eq!(matched(&c, 65535, color(6.0, 1.0, 0.5, 3500)), None);
+    }
+
+    #[test]
+    fn brightness_and_saturation_tolerance_edges() {
+        let c = Config::default();
+        assert_eq!(
+            matched(&c, 65535, color(180.0, 1.0, 0.54, 3500)),
+            Some("Working")
+        );
+        assert_eq!(matched(&c, 65535, color(180.0, 1.0, 0.56, 3500)), None);
+        assert_eq!(
+            matched(&c, 65535, color(180.0, 0.96, 0.5, 3500)),
+            Some("Working")
+        );
+        assert_eq!(matched(&c, 65535, color(180.0, 0.9, 0.5, 3500)), None);
+    }
+
+    #[test]
+    fn kelvin_ignored_for_colours() {
+        let c = Config::default();
+        assert_eq!(
+            matched(&c, 65535, color(120.0, 1.0, 0.5, 9000)),
+            Some("Chat")
+        );
+    }
+
+    #[test]
+    fn white_status_matches_on_kelvin_not_hue() {
+        let mut c = Config::default();
+        c.statuses[3] = StatusDef {
+            name: "Lamp".into(),
+            aliases: vec![],
+            hue: 0.0,
+            saturation: 0.0,
+            brightness: 0.8,
+            kelvin: 2700,
+        };
+        assert_eq!(
+            matched(&c, 65535, color(200.0, 0.0, 0.8, 2750)),
+            Some("Lamp")
+        );
+        assert_eq!(matched(&c, 65535, color(0.0, 0.0, 0.8, 4000)), None);
+    }
+
+    #[test]
+    fn first_match_wins() {
+        let mut c = Config::default();
+        c.statuses[2].hue = c.statuses[0].hue;
+        assert_eq!(
+            matched(&c, 65535, color(180.0, 1.0, 0.5, 3500)),
+            Some("Working")
+        );
+    }
+
+    #[test]
+    fn round_trip_through_bulb_u16_still_matches() {
+        let c = Config::default();
+        for s in &c.statuses {
+            let via_bulb = Hsbk::from(lifx_core::HSBK::from(s.hsbk()));
+            assert_eq!(matched(&c, 65535, via_bulb), Some(s.name.as_str()));
+        }
+    }
 
     #[test]
     fn normalise_treats_case_spaces_hyphens_underscores_alike() {

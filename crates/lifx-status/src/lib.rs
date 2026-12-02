@@ -6,13 +6,15 @@
 
 //! Shared library: config, status model and the LIFX LAN client.
 
+pub mod color;
 pub mod config;
 pub mod mac;
 pub mod status;
 
+pub use color::Hsbk;
 pub use config::Config;
 pub use mac::Mac;
-pub use status::StatusRef;
+pub use status::{Matched, StatusRef, match_state};
 
 /// Errors callers need to branch on (e.g. the CLI's exit code).
 #[derive(Debug, thiserror::Error)]

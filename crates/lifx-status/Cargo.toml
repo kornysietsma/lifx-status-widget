@@ -7,6 +7,7 @@ license.workspace = true
 readme = "../../README.md"
 
 [dependencies]
+lifx-core = "0.4"
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
 toml = "1.2.3"

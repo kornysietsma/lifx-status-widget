@@ -111,8 +111,8 @@ Dependencies:
   - a partial file (only `[bulb]`) fills the rest from the defaults
 
 ### Step 3: Colour maths and state→status matching
-- [ ] `color.rs`: `Hsbk { hue_deg: f32, sat: f32, bri: f32, kelvin: u16 }`, with conversion to and from `lifx_core::HSBK` (hue `deg/360*65535`, saturation and brightness `x*65535`, rounded), and `display_rgb(&Hsbk) -> (u8,u8,u8)` following the rules in the icon section.
-- [ ] `status.rs`: `match_state(power: u16, color: &Hsbk, statuses) -> Matched::{Status(idx), Custom, Off}`. Use the spec's tolerances: circular hue ±5°, saturation and brightness ±0.05, and kelvin compared only when saturation is at most 0.1. The first match wins.
+- [x] `color.rs`: `Hsbk { hue_deg: f32, sat: f32, bri: f32, kelvin: u16 }`, with conversion to and from `lifx_core::HSBK` (hue `deg/360*65535`, saturation and brightness `x*65535`, rounded), and `display_rgb(&Hsbk) -> (u8,u8,u8)` following the rules in the icon section.
+- [x] `status.rs`: `match_state(power: u16, color: &Hsbk, statuses) -> Matched::{Known(StatusRef), Custom}` (Off is `Known(StatusRef::Off)`). White statuses (saturation ≤ 0.1) match on kelvin ±100 K instead of hue. Use the spec's tolerances: circular hue ±5°, saturation and brightness ±0.05, and kelvin compared only when saturation is at most 0.1. The first match wins.
 - **Verify:** unit tests cover:
   - u16 round trips stay within one step
   - 359° against a 0° status matches; 6° doesn't
