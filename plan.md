@@ -95,14 +95,14 @@ Dependencies:
 - **Verify:** the quality gate passes. `cargo run -p cli` and `cargo run -p widget` both build and exit. Running `xattr -p com.dropbox.ignored target` prints `1`.
 
 ### Step 2: Config model and loading
-- [ ] `config.rs`:
+- [x] `config.rs`:
   - `Config { bulb: Option<BulbConfig>, behaviour: Behaviour, statuses: Vec<StatusDef> }`
   - serde `Deserialize` with defaults
   - `DEFAULT_CONFIG_TOML`
   - `Config::load(path) -> Result<Config, Error>` (a missing file gives the defaults with `bulb: None`)
   - `Config::default_path()` (`~/.config/lifx-status/config.toml`)
   - validation: hue 0–360, saturation and brightness 0–1, kelvin 1500–9000, non-empty and unique normalised names, no status called "off", and a valid MAC format
-- [ ] `status.rs`: name normalisation (case-insensitive; spaces, hyphens and underscores are equivalent) and `Config::find_status(name)`, where `off` is built in.
+- [x] `status.rs`: name normalisation (case-insensitive; spaces, hyphens and underscores are equivalent) and `Config::find_status(name)`, where `off` is built in.
 - **Verify:** unit tests cover:
   - the defaults parse to exactly the five statuses in order, with `bulb` set to `None`
   - a missing file gives the defaults
@@ -122,7 +122,7 @@ Dependencies:
   - `display_rgb` for cyan at 0.5 is bright cyan, not muddy
 
 ### Step 4: MAC handling and protocol encoding
-- [ ] `mac.rs`: `Mac([u8;6])`, which parses both `d0:73:d5:5b:c3:8d` and `d073d55bc38d` (the old scripts used the second form) and has `to_target() -> u64` and `from_target(u64)`, both little-endian.
+- [ ] `mac.rs`: `Mac([u8;6])` parsing (colon, dash and bare forms), `Display` and serde were pulled forward into Step 2 for config validation. Still to do: `to_target() -> u64` and `from_target(u64)`, both little-endian.
 - [ ] `protocol.rs`: `encode(msg, target: Option<Mac>, source, seq, ack, res) -> Vec<u8>` and `decode(&[u8]) -> Option<(FrameInfo{source, seq, target: Mac}, Message)>`, plus small constructors for each message used.
 - **Verify:** unit tests cover:
   - parsing and formatting a MAC in both forms
