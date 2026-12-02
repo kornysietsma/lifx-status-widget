@@ -193,9 +193,14 @@ impl Worker {
             );
             return;
         };
-        let target = match self.config.status_def(status) {
-            Some(def) => Target::On(def.hsbk()),
-            None => Target::Off,
+        let target = match (status, self.config.status_def(status)) {
+            (StatusRef::Off, _) => Target::Off,
+            (StatusRef::Configured(_), Some(def)) => Target::On(def.hsbk()),
+            // A stale menu index: ignore it rather than guess (or turn off).
+            (StatusRef::Configured(i), None) => {
+                warn!("ignoring click on status #{i}: not in the current config");
+                return;
+            }
         };
         info!("setting {}", self.config.status_name(status));
         if let Err(e) = client.set(bulb, target, self.config.behaviour.fade_ms) {
@@ -216,9 +221,8 @@ pub fn run(path: PathBuf, rx: Receiver<Command>, send: impl Fn(Update)) {
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        if w.reload_if_changed() {
-            send(w.config_update());
-        }
+        // Apply a click *before* reloading: the menu's status indices refer
+        // to the config it was built from, not to a just-edited file.
         if let Some(Command::Set(status)) = command {
             w.set(status);
             // The bulb reports its *current* colour, so reading back mid-fade
@@ -227,6 +231,9 @@ pub fn run(path: PathBuf, rx: Receiver<Command>, send: impl Fn(Update)) {
             std::thread::sleep(Duration::from_millis(
                 u64::from(w.config.behaviour.fade_ms) + 150,
             ));
+        }
+        if w.reload_if_changed() {
+            send(w.config_update());
         }
         send(Update::State(w.poll()));
     }

@@ -22,8 +22,8 @@ Fixes:
 - `Info.plist` has `NSLocalNetworkUsageDescription`, so macOS prompts with a
   sensible explanation on first launch.
 - `install.sh` prints a reminder of where to find the setting.
-- The client counts a failed `send_to` as a missed reply rather than a hard
-  error, so you see "unreachable" (and the log says why) instead of a crash.
+- The client counts a failed `send_to` (unicast *or* discovery broadcast) as a
+  missed reply rather than a hard error, so you see "unreachable" (and the log says why) instead of a crash.
 
 The app is ad-hoc signed, and each `install.sh` produces a new signature, so
 macOS *may* ask again after a reinstall. If the icon shows unreachable after

@@ -66,6 +66,10 @@ brightness = 0.5
 kelvin = 3500
 "#;
 
+/// Names the CLI already uses (`off` is the built-in status; the rest are
+/// subcommands), so a status with one of these names could never be set.
+const RESERVED_NAMES: &[&str] = &["off", "get", "list", "scan", "setup", "help"];
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// `None` until `lifx-status setup` (or a hand edit) says which bulb to use.
@@ -174,8 +178,17 @@ impl Config {
         if b.poll_interval_secs == 0 {
             return Err("behaviour.poll_interval_secs must be at least 1".into());
         }
-        if b.timeout_ms == 0 {
-            return Err("behaviour.timeout_ms must be at least 1".into());
+        if !(1..=86_400).contains(&b.poll_interval_secs) {
+            return Err("behaviour.poll_interval_secs must be 1-86400".into());
+        }
+        if !(1..=60_000).contains(&b.timeout_ms) {
+            return Err("behaviour.timeout_ms must be 1-60000".into());
+        }
+        if b.retries > 20 {
+            return Err("behaviour.retries must be at most 20".into());
+        }
+        if b.fade_ms > 60_000 {
+            return Err("behaviour.fade_ms must be at most 60000".into());
         }
         if self.statuses.is_empty() {
             return Err("at least one [[status]] is required".into());
@@ -212,9 +225,9 @@ impl Config {
                 if key.is_empty() {
                     return Err(format!("status {n:?}: empty alias"));
                 }
-                if key == "off" {
+                if RESERVED_NAMES.contains(&key.as_str()) {
                     return Err(format!(
-                        "status {n:?}: \"off\" is built in and can't be used as a name or alias"
+                        "status {n:?}: {name:?} is a built-in command and can't be used as a name or alias"
                     ));
                 }
                 if !seen.insert(key) {
@@ -325,8 +338,27 @@ kelvin = 3500
     }
 
     #[test]
-    fn rejects_status_called_off() {
-        assert!(parse_err(&ONE_STATUS.replace("Working", "Off")).contains("built in"));
+    fn rejects_reserved_names() {
+        for name in ["Off", "Scan", "get", "SETUP"] {
+            assert!(
+                parse_err(&ONE_STATUS.replace("Working", name)).contains("built-in"),
+                "{name}"
+            );
+        }
+        let alias = ONE_STATUS.replace(
+            "name = \"Working\"",
+            "name = \"Busy\"\naliases = [\"list\"]",
+        );
+        assert!(parse_err(&alias).contains("built-in"));
+    }
+
+    #[test]
+    fn rejects_huge_timeouts_and_retries() {
+        assert!(
+            parse_err("[behaviour]\ntimeout_ms = 18446744073709551615\n").contains("timeout_ms")
+        );
+        assert!(parse_err("[behaviour]\nretries = 4294967295\n").contains("retries"));
+        assert!(parse_err("[behaviour]\npoll_interval_secs = 100000\n").contains("poll_interval"));
     }
 
     #[test]

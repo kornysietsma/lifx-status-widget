@@ -17,6 +17,10 @@ use crate::mac::Mac;
 /// Point the config file at this bulb. Creates the file (and its directory)
 /// from [`DEFAULT_CONFIG_TOML`] if it doesn't exist. Writes atomically.
 pub fn ensure_bulb(path: &Path, mac: Mac, ip: IpAddr, label: Option<&str>) -> Result<(), Error> {
+    // Write through a symlink (e.g. into a dotfiles repo) rather than
+    // replacing the link with a plain file.
+    let resolved = std::fs::canonicalize(path).ok();
+    let path = resolved.as_deref().unwrap_or(path);
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == ErrorKind::NotFound => DEFAULT_CONFIG_TOML.to_string(),
@@ -29,6 +33,9 @@ pub fn ensure_bulb(path: &Path, mac: Mac, ip: IpAddr, label: Option<&str>) -> Re
     }
     let tmp = path.with_extension("toml.tmp");
     std::fs::write(&tmp, updated).map_err(|e| write_err(&tmp, e))?;
+    if let Ok(meta) = std::fs::metadata(path) {
+        std::fs::set_permissions(&tmp, meta.permissions()).map_err(|e| write_err(&tmp, e))?;
+    }
     std::fs::rename(&tmp, path).map_err(|e| write_err(path, e))
 }
 
@@ -42,8 +49,12 @@ pub fn with_bulb(
     label: Option<&str>,
 ) -> Result<String, toml_edit::TomlError> {
     let mut doc: DocumentMut = text.parse()?;
+    if doc.get("bulb").is_some_and(|b| !b.is_table()) {
+        // e.g. an inline `bulb = { mac = "..." }`: replace it with a table.
+        doc.remove("bulb");
+    }
     if !doc.get("bulb").is_some_and(Item::is_table) {
-        doc = insert_bulb_table(text).parse()?;
+        doc = insert_bulb_table(&doc.to_string()).parse()?;
     }
     let bulb = doc["bulb"]
         .as_table_mut()
@@ -165,6 +176,35 @@ mod tests {
             c.bulb.unwrap().label.as_deref(),
             Some("Korny's \"status\" light")
         );
+    }
+
+    #[test]
+    fn inline_bulb_table_is_replaced() {
+        let text = with_bulb("bulb = { mac = \"d073d55bc301\" }\n", OFFICE, ip(), None).unwrap();
+        let c = Config::parse(&text).unwrap();
+        assert_eq!(c.bulb.unwrap().mac, OFFICE);
+    }
+
+    #[test]
+    fn ensure_bulb_writes_through_symlink() {
+        let dir = std::env::temp_dir().join(format!("lifx-status-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("real.toml");
+        let link = dir.join("config.toml");
+        std::fs::write(&real, "# mine\n").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        ensure_bulb(&link, OFFICE, ip(), None).unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(std::fs::read_to_string(&real).unwrap().contains("[bulb]"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

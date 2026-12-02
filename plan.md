@@ -236,7 +236,7 @@ Dependencies:
 
 ### Step 14: Final acceptance
 - [ ] Run the full manual checklist from the spec's "Testing" section against the installed app, not `cargo run`.
-- [ ] Run a final quality gate and a `/code-review`, and fix anything significant it finds.
+- [x] Run a final quality gate and a `/code-review`, and fix anything significant it finds.
 - **Verify:** every box above is ticked and the last commit is clean.
 
 ## Risks and mitigations

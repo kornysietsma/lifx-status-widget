@@ -17,6 +17,13 @@ The widget doesn't refresh when the Mac wakes from sleep, because `tao` has no
 wake event. The 30-second poll covers it. An `NSWorkspaceDidWakeNotification`
 observer would make it immediate.
 
+## Known small glitch
+
+If you click a status while a slow poll is in progress (for example, while the bulb is
+being re-found), that poll's result can briefly flip the icon back to the old
+status before the post-set read-back corrects it, within about a second. Fixing it
+would mean tagging updates with a generation number. Not worth it for now.
+
 ## Other ways to set the status
 
 - A `lifxstatus://meeting` URL scheme, for Raycast, Shortcuts and links.

@@ -49,6 +49,10 @@ cp -R "${built_app}" "${dest}"
 
 mkdir -p "$(dirname "${cli_dest}")"
 echo "Installing lifx-status -> ${cli_dest}"
+# Remove first rather than overwrite in place: on Apple Silicon the kernel
+# caches a binary's code signature per inode, and a changed file at the same
+# inode gets killed on launch.
+rm -f "${cli_dest}"
 cp target/release/lifx-status "${cli_dest}"
 
 if [ ! -f "${HOME}/.config/lifx-status/config.toml" ]; then

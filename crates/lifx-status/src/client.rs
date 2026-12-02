@@ -167,8 +167,11 @@ impl Client {
     /// Show bright white for about a second, then restore the previous
     /// colour and power, so you can see which bulb this is.
     pub fn flash(&mut self, bulb: &mut Bulb) -> Result<(), Error> {
+        // Read the state *outside* the re-findable operation: if a lost ack
+        // makes `with_refind` re-run the closure, it must restore the
+        // original state, not the white it just set.
+        let before = self.get_state(bulb)?;
         self.with_refind(bulb, |client, addr, mac| {
-            let before = client.get_state_at(addr, mac)?;
             client.ack(addr, mac, protocol::set_color(FLASH_WHITE, 0))?;
             client.ack(addr, mac, protocol::set_power(true, 0))?;
             std::thread::sleep(Duration::from_secs(1));
@@ -321,7 +324,14 @@ impl Client {
         let sends = 3;
         let slice = self.opts.scan_time / sends;
         for _ in 0..sends {
-            self.socket.send_to(&packet, broadcast).map_err(io_err)?;
+            // As in `request_from`, a failed send (no network, or Local
+            // Network permission denied) means "nothing found", so callers
+            // report Unreachable rather than a generic I/O error.
+            if let Err(e) = self.socket.send_to(&packet, broadcast) {
+                debug!("broadcast failed: {e}");
+                std::thread::sleep(slice);
+                continue;
+            }
             let deadline = Instant::now() + slice;
             while let Some((from, info, reply)) = self.recv_until(deadline)? {
                 let Message::StateService { service, port } = reply else {
@@ -376,10 +386,11 @@ impl Client {
                 Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                     return Ok(None);
                 }
-                // e.g. ICMP-triggered errors: treat as no reply this round.
+                // e.g. queued ICMP-triggered errors: keep waiting until the
+                // deadline (briefly pausing so repeated errors don't spin).
                 Err(e) => {
                     debug!("recv error: {e}");
-                    return Ok(None);
+                    std::thread::sleep(Duration::from_millis(10));
                 }
             }
         }
