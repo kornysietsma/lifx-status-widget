@@ -91,7 +91,7 @@ Dependencies:
 ## Checklist
 
 ### Step 1: Workspace skeleton
-- [ ] Create the workspace `Cargo.toml` and the three crates with empty `lib.rs`/`main.rs`. Add `.gitignore` (`/target`), set the Dropbox xattr on `target`, and add a placeholder `README.md` carrying the personal-tool warning.
+- [x] Create the workspace `Cargo.toml` and the three crates with empty `lib.rs`/`main.rs`. Add `.gitignore` (`/target`), set the Dropbox xattr on `target`, and add a placeholder `README.md` carrying the personal-tool warning.
 - **Verify:** the quality gate passes. `cargo run -p cli` and `cargo run -p widget` both build and exit. Running `xattr -p com.dropbox.ignored target` prints `1`.
 
 ### Step 2: Config model and loading

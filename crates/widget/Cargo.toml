@@ -1,0 +1,10 @@
+[package]
+name = "widget"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+lifx-status = { path = "../lifx-status" }
