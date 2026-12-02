@@ -7,7 +7,16 @@ license.workspace = true
 readme = "../../README.md"
 
 [dependencies]
+anyhow = "1.0.105"
 lifx-status = { path = "../lifx-status" }
+log = "0.4.35"
+simplelog = "0.12.2"
+tao = "0.35.3"
+# `muda` is deliberately *not* a direct dependency: `tray_icon::menu` re-exports
+# it wholesale. Declaring it here too could resolve a second muda version, and
+# muda's menu-event handling is process-global, so clicks would silently stop
+# arriving. (Lesson carried over from rust-mpd-controller.)
+tray-icon = "0.24.2"
 
 [dev-dependencies]
 png = "0.18.1"

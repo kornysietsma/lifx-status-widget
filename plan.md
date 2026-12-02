@@ -182,13 +182,14 @@ Dependencies:
 - [x] Run `iconutil -c icns target/icons/AppIcon.iconset -o crates/widget/assets/icon.icns` and commit the `.icns`.
 
 ### Step 9: Widget skeleton: tray icon and static menu
-- [ ] Copy and strip the MPD `main.rs` scaffolding:
+- [x] Copy and strip the MPD `main.rs` scaffolding:
   - the `tao` event loop
   - `set_activation_policy(Accessory)`
   - `simplelog` logging to `~/Library/Logs/LifxStatus.log`
   - a `TrayIcon` showing the Off bulb
   - a menu containing only `Quit`
   - forwarding menu events through the proxy
+- **Gotcha:** `cargo clippy` doesn't rebuild the binary. Run `cargo build` (or `cargo run`) before any manual check, or you'll be testing a stale executable.
 - **Verify (manual):** `cargo run -p widget` shows the grey bulb in the menu bar with no Dock icon, and Quit exits cleanly. The log file is created.
 
 ### Step 10: Menu model
