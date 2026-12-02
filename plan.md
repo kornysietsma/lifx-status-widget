@@ -193,8 +193,8 @@ Dependencies:
 - **Verify (manual):** `cargo run -p widget` shows the grey bulb in the menu bar with no Dock icon, and Quit exits cleanly. The log file is created.
 
 ### Step 10: Menu model
-- [ ] `menu.rs`: a pure `MenuModel::new(&WidgetState, &statuses) -> Vec<Row>`, where `Row` is `Header(String) | Status{id, label, checked, dot: Rgb} | Off{checked} | Separator | Refresh | Quit`. `render()` builds the `tray_icon::menu` items from the rows and does no other logic. Each status row uses `IconMenuItem` with a coloured-dot icon (16 px, drawn by a small `icon::render_dot`). The checked status gets a "✓ " label prefix, because muda can't combine `CheckMenuItem` and icons. Header text covers each case: `Status: Meeting`, `Status: Custom`, `Status: Off`, `Unreachable`, `Not set up: run lifx-status setup`, and `⚠ Config error, using defaults`.
-- [ ] Wire `render()` into `main.rs` with a hard-coded `WidgetState` for now, so the menu can be checked visually.
+- [x] `menu.rs`: a pure `MenuModel::new(&WidgetState, &statuses) -> Vec<Row>`, where `Row` is `Header(String) | Status{id, label, checked, dot: Rgb} | Off{checked} | Separator | Refresh | Quit`. `render()` builds the `tray_icon::menu` items from the rows and does no other logic. Each status row uses `IconMenuItem` with a coloured-dot icon (16 px, drawn by a small `icon::render_dot`). The current status is marked by a tick drawn *inside* its dot (dark or white, depending on the dot's brightness), because muda can't combine `CheckMenuItem` and icons, and a "✓ " text prefix would misalign the labels. Off uses a hollow ring. Header text covers each case: `Status: Meeting`, `Status: Custom`, `Status: Off`, `Unreachable`, `Not set up: run lifx-status setup`, and `⚠ Config error, using defaults`.
+- [x] Wire `render()` into `main.rs` with a hard-coded `WidgetState` for now, so the menu can be checked visually.
 - **Verify:**
   - Unit tests: the model for each `WidgetState` has the right header, exactly one row checked (none for Custom, Unreachable or NotSetUp), statuses in config order, and Off last.
   - Manual: the menu looks right, with readable coloured dots.

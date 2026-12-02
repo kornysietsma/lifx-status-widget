@@ -8,3 +8,4 @@
 //! and tray plumbing; everything that makes a decision lives here.
 
 pub mod icon;
+pub mod menu;

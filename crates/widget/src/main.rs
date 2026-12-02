@@ -11,18 +11,19 @@ use std::fs::{self, OpenOptions};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use lifx_status::{Config, StatusRef};
 use log::{error, info};
 use simplelog::{Config as LogConfig, LevelFilter, WriteLogger};
 use tao::event::Event;
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-use tray_icon::{Icon, TrayIconBuilder};
-use widget::icon::{BulbStyle, render_bulb};
+use tray_icon::menu::MenuEvent;
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use widget::icon::{BulbStyle, WidgetState, icon_for, render_bulb};
+use widget::menu::{self, Click};
 
 /// Menu-bar icon size in pixels: 18pt at @2x.
 const ICON_PX: u32 = 36;
-const QUIT_ID: &str = "quit";
 
 fn log_file_path() -> Result<PathBuf> {
     let home = std::env::var("HOME").context("HOME environment variable not set")?;
@@ -62,6 +63,15 @@ fn tray_icon(style: BulbStyle) -> Result<Icon> {
     Icon::from_rgba(render_bulb(ICON_PX, style), ICON_PX, ICON_PX).context("building tray icon")
 }
 
+/// Show `state` in the tray: icon, tooltip and menu.
+fn show(tray: &TrayIcon, state: &WidgetState, config: &Config, config_error: bool) -> Result<()> {
+    let rows = menu::model(state, &config.statuses, config_error);
+    tray.set_icon(Some(tray_icon(icon_for(state))?))?;
+    tray.set_tooltip(Some(menu::tooltip(&rows)))?;
+    tray.set_menu(Some(Box::new(menu::render(&rows)?)));
+    Ok(())
+}
+
 enum UserEvent {
     Menu(MenuEvent),
 }
@@ -81,24 +91,49 @@ fn main() -> Result<()> {
         let _ = proxy.send_event(UserEvent::Menu(event));
     }));
 
-    let menu = Menu::new();
-    menu.append(&MenuItem::with_id(QUIT_ID, "Quit", true, None))?;
-
     // Kept alive for the life of the event loop: dropping it removes the icon.
-    let _tray = TrayIconBuilder::new()
+    let tray = TrayIconBuilder::new()
         .with_icon(tray_icon(BulbStyle::Outline)?)
-        .with_tooltip("LIFX: starting")
-        .with_menu(Box::new(menu))
         .build()
         .context("building tray icon")?;
 
+    // Step 10: a hard-coded state, updated locally on clicks, so the menu
+    // can be checked by eye. Step 11 replaces this with the worker thread.
+    let config = Config::default();
+    let state = WidgetState::Lit {
+        status: Some(1),
+        color: config.statuses[1].hsbk(),
+    };
+    show(&tray, &state, &config, false)?;
+
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
-        if let Event::UserEvent(UserEvent::Menu(e)) = event
-            && e.id == QUIT_ID
-        {
-            info!("Quit selected, exiting");
-            *control_flow = ControlFlow::Exit;
+        let Event::UserEvent(UserEvent::Menu(e)) = event else {
+            return;
+        };
+        match menu::click_for(e.id.as_ref()) {
+            Some(Click::Quit) => {
+                info!("Quit selected, exiting");
+                *control_flow = ControlFlow::Exit;
+            }
+            Some(Click::Status(s)) => {
+                info!("picked {}", config.status_name(s));
+                let state = match config.status_def(s) {
+                    Some(def) => WidgetState::Lit {
+                        status: match s {
+                            StatusRef::Configured(i) => Some(i),
+                            StatusRef::Off => None,
+                        },
+                        color: def.hsbk(),
+                    },
+                    None => WidgetState::Off,
+                };
+                if let Err(err) = show(&tray, &state, &config, false) {
+                    error!("updating tray: {err:#}");
+                }
+            }
+            Some(Click::Refresh) => info!("refresh (not wired up yet)"),
+            None => error!("unknown menu id {:?}", e.id),
         }
     });
 }

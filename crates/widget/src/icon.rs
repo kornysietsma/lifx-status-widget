@@ -69,18 +69,58 @@ pub fn render_bulb(size: u32, style: BulbStyle) -> Vec<u8> {
     render(size, |x, y| shade_bulb(x, y, style))
 }
 
-/// A small filled circle with a darker rim, for menu items.
-pub fn render_dot(size: u32, rgb: Rgb) -> Vec<u8> {
+/// A menu item's dot: a status colour, or hollow for Off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dot {
+    Colour(Rgb),
+    Hollow,
+}
+
+/// A menu-item dot, with a tick drawn inside it when `checked` (muda can't
+/// combine a checkmark with an icon, and a "✓ " text prefix misaligns labels).
+pub fn render_dot(size: u32, dot: Dot, checked: bool) -> Vec<u8> {
+    let tick_colour = match dot {
+        Dot::Colour(rgb) if luminance(rgb) > 0.5 => (40, 40, 40),
+        Dot::Colour(_) => (255, 255, 255),
+        Dot::Hollow => GREY,
+    };
     render(size, |x, y| {
+        if checked && on_tick(x, y) {
+            return Some(tick_colour);
+        }
         let d = circle(x, y, (0.5, 0.5), 0.4);
-        if d > 0.0 {
-            None
-        } else if d > -0.08 {
-            Some(darken(rgb))
-        } else {
-            Some(rgb)
+        match dot {
+            Dot::Colour(rgb) => {
+                if d > 0.0 {
+                    None
+                } else if d > -0.08 {
+                    Some(darken(rgb))
+                } else {
+                    Some(rgb)
+                }
+            }
+            Dot::Hollow => (d <= 0.0 && d > -0.1).then_some(GREY),
         }
     })
+}
+
+/// A tick mark centred in the unit square: two strokes.
+fn on_tick(x: f32, y: f32) -> bool {
+    let w = 0.11;
+    on_segment(x, y, (0.30, 0.52), (0.45, 0.66), w)
+        || on_segment(x, y, (0.45, 0.66), (0.72, 0.36), w)
+}
+
+fn on_segment(x: f32, y: f32, a: (f32, f32), b: (f32, f32), width: f32) -> bool {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    let (cx, cy) = (a.0 + t * dx, a.1 + t * dy);
+    ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() <= width / 2.0
+}
+
+/// Perceived brightness, 0-1.
+fn luminance(c: Rgb) -> f32 {
+    (0.299 * f32::from(c.0) + 0.587 * f32::from(c.1) + 0.114 * f32::from(c.2)) / 255.0
 }
 
 /// Supersample `shade` (which returns the colour at a unit-square point,
@@ -168,14 +208,7 @@ fn neck(x: f32, y: f32) -> f32 {
 
 /// A diagonal bar from top-left to bottom-right across the glass.
 fn on_slash(x: f32, y: f32) -> bool {
-    let (x0, y0, x1, y1) = (0.16, 0.06, 0.84, 0.70);
-    let (dx, dy) = (x1 - x0, y1 - y0);
-    let t = ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy);
-    if !(0.0..=1.0).contains(&t) {
-        return false;
-    }
-    let (cx, cy) = (x0 + t * dx, y0 + t * dy);
-    ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() <= STROKE / 2.0
+    on_segment(x, y, (0.16, 0.06), (0.84, 0.70), STROKE)
 }
 
 fn darken(c: Rgb) -> Rgb {
@@ -245,12 +278,35 @@ mod tests {
         assert!(pixel(&buf, x, y)[3] > 128);
     }
 
+    fn dot_pixel(buf: &[u8], x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * 36 + x) * 4) as usize;
+        buf[i..i + 4].try_into().unwrap()
+    }
+
     #[test]
-    fn dot_centre_is_the_colour_and_corners_clear() {
-        let buf = render_dot(16, (255, 0, 0));
-        let i = ((8 * 16 + 8) * 4) as usize;
-        assert_eq!(&buf[i..i + 4], &[255, 0, 0, 255]);
-        assert_eq!(buf[3], 0);
+    fn dot_is_the_colour_with_clear_corners() {
+        let buf = render_dot(36, Dot::Colour((255, 0, 0)), false);
+        assert_eq!(dot_pixel(&buf, 18, 12), [255, 0, 0, 255]);
+        assert_eq!(dot_pixel(&buf, 0, 0)[3], 0);
+    }
+
+    #[test]
+    fn checked_dot_draws_a_tick_with_contrasting_colour() {
+        // A point on the tick's long stroke.
+        let (x, y) = ((0.58 * 36.0) as u32, (0.51 * 36.0) as u32);
+        let dark = render_dot(36, Dot::Colour((200, 0, 0)), true);
+        assert_eq!(dot_pixel(&dark, x, y), [255, 255, 255, 255]);
+        let light = render_dot(36, Dot::Colour((0, 217, 217)), true);
+        assert_eq!(dot_pixel(&light, x, y), [40, 40, 40, 255]);
+        let unchecked = render_dot(36, Dot::Colour((200, 0, 0)), false);
+        assert_eq!(dot_pixel(&unchecked, x, y), [200, 0, 0, 255]);
+    }
+
+    #[test]
+    fn hollow_dot_has_empty_centre() {
+        let buf = render_dot(36, Dot::Hollow, false);
+        assert_eq!(dot_pixel(&buf, 18, 18)[3], 0);
+        assert!(dot_pixel(&buf, 18, 5)[3] > 128);
     }
 
     #[test]

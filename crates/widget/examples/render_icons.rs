@@ -12,7 +12,7 @@ use std::path::Path;
 
 use lifx_status::Config;
 use lifx_status::color::display_rgb;
-use widget::icon::{BulbStyle, render_bulb, render_dot};
+use widget::icon::{BulbStyle, Dot, render_bulb, render_dot};
 
 /// Menu-bar icon size: 18pt at @2x.
 const MENU_PX: u32 = 36;
@@ -101,7 +101,18 @@ fn main() {
         .and_then(|mut wr| wr.write_image_data(&zoomed))
         .expect("write preview");
 
-    write_png(&out.join("dot.png"), 32, &render_dot(32, (0, 217, 217)));
+    for (name, dot, checked) in [
+        ("dot_cyan", Dot::Colour((0, 217, 217)), false),
+        ("dot_cyan_checked", Dot::Colour((0, 217, 217)), true),
+        ("dot_red_checked", Dot::Colour((217, 0, 0)), true),
+        ("dot_off_checked", Dot::Hollow, true),
+    ] {
+        write_png(
+            &out.join(format!("{name}.png")),
+            36,
+            &render_dot(36, dot, checked),
+        );
+    }
 
     // App icon: the Meeting-orange bulb at every size iconutil wants.
     let iconset = out.join("AppIcon.iconset");
