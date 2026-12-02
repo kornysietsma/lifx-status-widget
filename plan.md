@@ -219,8 +219,9 @@ Dependencies:
     - run `lifx-status setup` while the widget is running and the widget picks up the change
 
 ### Step 12: Packaging
-- [ ] `crates/widget/assets/Info.plist`, adapted from the MPD one: `CFBundleIdentifier com.sietsma.lifxstatus`, name `LifxStatus`, executable `widget`, `LSUIElement` set, and no `CFBundleURLTypes`. `LSApplicationCategoryType` is `public.app-category.utilities`.
-- [ ] `install.sh`, adapted from the MPD one. It builds both binaries in release mode, assembles and ad-hoc signs `LifxStatus.app`, replaces `/Applications/LifxStatus.app`, and copies `lifx-status` to `~/.local/bin/`. It prints a hint to run `lifx-status setup` if no config exists.
+- [x] `crates/widget/assets/Info.plist`, adapted from the MPD one: `CFBundleIdentifier com.sietsma.lifxstatus`, name `LifxStatus`, executable `widget`, `LSUIElement` set, and no `CFBundleURLTypes`. `LSApplicationCategoryType` is `public.app-category.utilities`.
+- [x] `install.sh`, adapted from the MPD one. It builds both binaries in release mode, assembles and ad-hoc signs `LifxStatus.app`, replaces `/Applications/LifxStatus.app`, and copies `lifx-status` to `~/.local/bin/`. It prints a hint to run `lifx-status setup` if no config exists.
+- **Found while verifying:** the installed app needs macOS **Local Network** permission. Without it, every send fails with `No route to host (os error 65)`, while the same code run from Terminal works, because Terminal already has the permission. `Info.plist` now has `NSLocalNetworkUsageDescription`, macOS prompts on first launch, and `install.sh` prints a reminder. This goes in `docs/implementation-details.md`.
 - **Verify (manual):**
   - `./install.sh` succeeds, the app launches from Spotlight with the right app icon and no Dock icon, and `which lifx-status` points to `~/.local/bin`.
   - Re-running `./install.sh` while the app is running works. If it doesn't, document the "quit first" requirement.
