@@ -39,7 +39,7 @@ docs/…
 ```
 
 Dependencies:
-- lib: `lifx-core 0.4`, `serde`, `toml`, `toml_edit`, `thiserror`, `log`, `rand`. `rand` supplies the random `source`; seeding from `std::process::id()` together with the time would also do.
+- lib: `lifx-core 0.4`, `serde`, `toml`, `toml_edit`, `thiserror`, `log`. The random `source` comes from std's `RandomState` hasher, so no `rand` crate is needed.
 - cli: `clap` (derive), `anyhow`, `simplelog`.
 - widget: `tray-icon 0.24`, `tao 0.35`, `anyhow`, `log`, `simplelog`, plus `png` as a dev-dependency for the example.
 - **No tokio** anywhere. **No direct `muda` dependency**; use `tray_icon::menu` (see the MPD `implementation-details.md`).
@@ -47,7 +47,7 @@ Dependencies:
 ### LIFX protocol facts (checked against the lifx-core 0.4.0 source)
 
 - Packets are built with `RawMessage::build(&BuildOptions { target, ack_required, res_required, sequence, source }, Message::…)` and sent with `.pack()`. Replies are parsed with `RawMessage::unpack(&bytes)` and then `Message::from_raw(&raw)`.
-- The messages used are `GetService`/`StateService { service, port }`, `GetLabel`/`StateLabel`, `LightGet`/`LightState { color, power, label, .. }`, `LightSetColor { reserved, color: HSBK, duration }`, `LightSetPower { level: u16, duration }` and `Acknowledgement { seq }`.
+- The messages used are `GetService`/`StateService { service, port }`, `LightGet`/`LightState { color, power, label, .. }`, `LightSetColor { reserved, color: HSBK, duration }`, `LightSetPower { level: u16, duration }` and `Acknowledgement { seq }`.
 - **`target` is a `u64` holding the MAC in little-endian byte order**: MAC bytes `d0 73 d5 5b c3 8d` give `u64::from_le_bytes([0xd0,0x73,0xd5,0x5b,0xc3,0x8d,0,0])`. A device's MAC comes from `raw.frame_addr.target` in its `StateService` reply. This is the easiest thing to get wrong, so `mac.rs` round-trips it in a unit test.
 - `source` must be non-zero so that bulbs reply by unicast. Pick it at random once per `Client`. `sequence` is a wrapping `u8` that increments on every request. A reply is accepted only if its `source` and `sequence` match the request. Anything else is ignored, so stale replies from a previous timed-out attempt can't confuse later requests.
 - **`RawMessage::unpack` can panic on junk.** It `assert!`s the protocol number and the addressable bit, and slices the buffer by the packet's claimed size. `protocol::decode` checks those header fields first, so stray UDP traffic can't crash the app.
@@ -59,18 +59,20 @@ Dependencies:
 - `Client::new(opts: ClientOptions { timeout, retries })` binds one `std::net::UdpSocket` to `0.0.0.0:0` with broadcast enabled.
 - `request(addr, target, msg, want) -> Result<Message>` sends the message, waits up to `timeout` for a matching reply, and retries `retries` times. If none comes, it returns `Error::Unreachable`.
 - The higher-level calls:
-  - `get_state(&BulbAddr)`
-  - `set_status(&BulbAddr, &StatusTarget, fade)`. If the bulb is off, this sends `SetColor(duration 0)` and then `SetPower(on, fade)`. If it is on, it sends `SetColor(fade)` and then `SetPower(on)`. For Off it sends only `SetPower(0, fade)`.
-  - `flash(&BulbAddr)`
+  - `get_state(&mut Bulb)`
+  - `set(&mut Bulb, Target::{On(Hsbk), Off}, fade)`. It reads the current power first. If the bulb is off, it sends `SetColor(duration 0)` and then `SetPower(on, fade)`. If it is on, it sends `SetColor(fade)`, plus `SetPower(on)` only if it isn't fully on. For Off it sends only `SetPower(0, fade)`.
+  - `flash(&mut Bulb)`
+  - `probe(ip) -> Device`: a `LightGet` to one IP, taking the MAC from the reply header and the label from `LightState`. Used by `setup --ip`. `scan` also reads each device's `LightState`, which gives the label and current state in one request, so `GetLabel` isn't needed.
   - `scan(dur) -> Vec<Device>`
   - `find_by_mac(mac, dur)`
-- `BulbAddr { mac, ip }` is mutable in callers. The widget worker and the CLI both wrap their calls in `with_refind(|addr| …)`: on `Unreachable` it calls `find_by_mac` once, updates the in-memory `ip`, logs the change and retries the call once.
+- `Bulb { mac, addr: Option<SocketAddr> }` is passed as `&mut`. Every bulb operation goes through a private `with_refind`: if there's no address, or the operation gets `Unreachable`, it calls `find_by_mac` once, updates `bulb.addr` in memory, logs the change and retries once. Callers get re-finding automatically and can see a changed IP in `bulb.addr`.
+- A failed `send_to` (macOS returns e.g. EHOSTDOWN for a host that has gone away) counts as a missed reply rather than an I/O error, so that it triggers re-finding.
 - The client takes a `SocketAddr` rather than assuming port 56700. That keeps a loopback fake-bulb test possible later, but the spec says no network tests, so none is planned.
 
 ### Widget threading (`main.rs` + `worker.rs`)
 
 - Main thread: the `tao` event loop. It owns the `TrayIcon` and `Menu`, calls `set_activation_policy(Accessory)` (needed together with `LSUIElement`; see the MPD notes), and handles `UserEvent::State(WidgetState)` from the worker. Menu click events are forwarded into the event loop through the proxy, as in the MPD app.
-- Worker thread: owns the `Client`, `Config`, the config file's mtime and `BulbAddr`. It runs a loop on `rx.recv_timeout(poll_interval)`, where a timeout means "poll". Its commands are `Set(StatusId)` and `Refresh`.
+- Worker thread: owns the `Client`, `Config`, the config file's mtime and the `Bulb`. It runs a loop on `rx.recv_timeout(poll_interval)`, where a timeout means "poll". Its commands are `Set(StatusId)` and `Refresh`.
   - On every iteration it first checks the config mtime. If the file has changed, it reloads the config. If it reloaded, it sends `UserEvent::Config(statuses)` so that main rebuilds the menu.
   - After a `Set`, it reads the bulb back straight away.
   - It sends `UserEvent::State(WidgetState)`, where `WidgetState` is `Status(id) | Custom(Hsbk) | Off | Unreachable | NotSetUp | ConfigError(..)`.
@@ -132,7 +134,7 @@ Dependencies:
   - `decode` returns `None` for junk bytes rather than panicking
 
 ### Step 5: UDP client
-- [ ] `client.rs`, as described in "Client design": `request` with matching on source and sequence and with retries, `get_state`, `set_status`, `flash`, `scan`, `find_by_mac` and `with_refind`. Log every send, retry and timeout at debug level.
+- [x] `client.rs`, as described in "Client design": `request_from` with matching on source and sequence and with retries, `get_state`, `set`, `flash`, `probe`, `scan`, `find_by_mac` and the internal `with_refind`. Log every send, retry and timeout at debug level.
 - **Verify:** the quality gate passes. There are no automated network tests (per the spec), so this step's behaviour is checked through the CLI in Step 6. Code review check: no `unwrap()` on network results, and timeouts can't block for longer than `timeout × (retries+1)`.
 
 ### Step 6: CLI: scan, get, list, set, off (**the real-bulb milestone**)
@@ -152,7 +154,7 @@ Dependencies:
 
 ### Step 7: CLI setup and config writing
 - [ ] `config_write.rs` (`ensure_bulb`), as in the design section.
-- [ ] `lifx-status setup [--ip IP]`: scan, show the numbered table, prompt for a choice (or confirm when only one device is found), flash the bulb, write the config and print a summary. With `--ip`, it asks that address for its MAC and label (`GetLabel`; the MAC comes from the reply header) and skips the scan.
+- [ ] `lifx-status setup [--ip IP]`: scan, show the numbered table, prompt for a choice (or confirm when only one device is found), flash the bulb, write the config and print a summary. With `--ip`, it calls `Client::probe` on that address, which gets the MAC from the reply header and the label from `LightState`, and skips the scan.
 - **Verify:**
   - Unit tests:
     - creating a new file produces a config that parses, with the `[bulb]` values set
@@ -195,7 +197,7 @@ Dependencies:
   - Manual: the menu looks right, with readable coloured dots.
 
 ### Step 11: Worker thread, polling and live state
-- [ ] `worker.rs`, as in "Widget threading": the `Set`/`Refresh` commands, the `recv_timeout` poll loop, config mtime reload, `with_refind`, and `UserEvent::State`/`UserEvent::Config` sent through `EventLoopProxy`.
+- [ ] `worker.rs`, as in "Widget threading": the `Set`/`Refresh` commands, the `recv_timeout` poll loop, config mtime reload (re-finding happens inside the client), and `UserEvent::State`/`UserEvent::Config` sent through `EventLoopProxy`.
 - [ ] `main.rs`:
   - on a status click, apply the optimistic state and send `Set`
   - Refresh sends `Refresh`
