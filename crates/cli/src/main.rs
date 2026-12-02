@@ -7,7 +7,9 @@
 //! `lifx-status` command-line tool: set or read the status bulb, and find
 //! bulbs on the network.
 
-use std::path::PathBuf;
+use std::io::{BufRead, Write};
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, anyhow};
@@ -48,6 +50,12 @@ enum Command {
     Scan,
     /// Turn the bulb off.
     Off,
+    /// Choose which bulb to use: scan, pick one, flash it, save it to the config.
+    Setup {
+        /// Skip the scan and use the bulb at this address (if broadcast is blocked).
+        #[arg(long)]
+        ip: Option<IpAddr>,
+    },
     /// Set a status by name, e.g. `meeting` or `do-not-disturb`.
     #[command(external_subcommand)]
     Status(Vec<String>),
@@ -100,8 +108,12 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), Failure> {
     let path = cli.config.unwrap_or_else(Config::default_path);
+    if let Command::Setup { ip } = cli.command {
+        return setup(&path, ip);
+    }
     let config = Config::load(&path)?;
     match cli.command {
+        Command::Setup { .. } => unreachable!("handled above"),
         Command::List => {
             list(&config);
             Ok(())
@@ -128,7 +140,7 @@ fn client(config: &Config) -> Result<Client, Failure> {
 }
 
 /// The configured bulb, or a "not set up" error.
-fn bulb(config: &Config, path: &std::path::Path) -> Result<(Bulb, BulbConfig), Failure> {
+fn bulb(config: &Config, path: &Path) -> Result<(Bulb, BulbConfig), Failure> {
     let b = config.bulb.clone().ok_or_else(|| {
         anyhow!(
             "no bulb configured in {}; run `lifx-status setup` (or `lifx-status scan` to look around)",
@@ -151,7 +163,7 @@ fn note_drift(bulb: &Bulb, configured: &BulbConfig) {
     }
 }
 
-fn set(config: &Config, path: &std::path::Path, status: StatusRef) -> Result<(), Failure> {
+fn set(config: &Config, path: &Path, status: StatusRef) -> Result<(), Failure> {
     let (mut bulb, configured) = bulb(config, path)?;
     let target = match config.status_def(status) {
         Some(def) => Target::On(def.hsbk()),
@@ -165,7 +177,7 @@ fn set(config: &Config, path: &std::path::Path, status: StatusRef) -> Result<(),
     Ok(())
 }
 
-fn get(config: &Config, path: &std::path::Path) -> Result<(), Failure> {
+fn get(config: &Config, path: &Path) -> Result<(), Failure> {
     let (mut bulb, configured) = bulb(config, path)?;
     let state = client(config)?.get_state(&mut bulb)?;
     note_drift(&bulb, &configured);
@@ -262,5 +274,102 @@ fn print_devices(config: &Config, devices: &[Device]) {
             w2 = widths[2],
             w3 = widths[3],
         );
+    }
+}
+
+/// `setup`: choose a bulb and write it into the config.
+fn setup(path: &Path, ip: Option<IpAddr>) -> Result<(), Failure> {
+    // Setup must work even if the existing config is broken, since it may be
+    // how you fix it; fall back to default timeouts.
+    let config = Config::load(path).unwrap_or_else(|e| {
+        eprintln!("warning: {e}\n(using default settings for the scan)");
+        Config::default()
+    });
+    let mut client = client(&config)?;
+
+    let device = match ip {
+        Some(ip) => {
+            let device = client.probe(ip)?;
+            print_devices(&config, std::slice::from_ref(&device));
+            if !confirm(&device)? {
+                return Err(anyhow!("cancelled").into());
+            }
+            device
+        }
+        None => {
+            println!("Scanning for LIFX devices...");
+            let mut devices = client.scan()?;
+            if devices.is_empty() {
+                return Err(anyhow!(
+                    "no LIFX devices answered; if broadcast is blocked on this network, try `lifx-status setup --ip <address>`"
+                )
+                .into());
+            }
+            print_devices(&config, &devices);
+            let index = if devices.len() == 1 {
+                if !confirm(&devices[0])? {
+                    return Err(anyhow!("cancelled").into());
+                }
+                0
+            } else {
+                choose(devices.len())?
+            };
+            devices.swap_remove(index)
+        }
+    };
+
+    let label = device.state.as_ref().map(|s| s.label.clone());
+    println!("Flashing {}...", label.as_deref().unwrap_or("the bulb"));
+    let mut bulb = Bulb::new(device.mac, Some(device.addr.ip()));
+    client
+        .flash(&mut bulb)
+        .context("flashing the bulb (is it a light?)")?;
+
+    let ip = bulb.ip().unwrap_or(device.addr.ip());
+    lifx_status::config_write::ensure_bulb(path, device.mac, ip, label.as_deref())?;
+    println!(
+        "Saved {} ({} at {ip}) to {}",
+        label.as_deref().unwrap_or("bulb"),
+        device.mac,
+        path.display()
+    );
+    match Config::load(path) {
+        Ok(_) => println!(
+            "A running LifxStatus widget picks this up at its next poll, or use its Refresh item."
+        ),
+        Err(e) => eprintln!(
+            "warning: the config has other problems, so the widget will use defaults: {e}"
+        ),
+    }
+    Ok(())
+}
+
+fn prompt(question: &str) -> Result<String, Failure> {
+    print!("{question} ");
+    std::io::stdout().flush().context("writing prompt")?;
+    let mut line = String::new();
+    let n = std::io::stdin()
+        .lock()
+        .read_line(&mut line)
+        .context("reading answer")?;
+    if n == 0 {
+        return Err(anyhow!("cancelled").into());
+    }
+    Ok(line.trim().to_string())
+}
+
+fn confirm(device: &Device) -> Result<bool, Failure> {
+    let label = device.state.as_ref().map_or("?", |s| s.label.as_str());
+    let answer = prompt(&format!("Use {label:?} ({})? [Y/n]", device.mac))?;
+    Ok(matches!(answer.to_lowercase().as_str(), "" | "y" | "yes"))
+}
+
+fn choose(count: usize) -> Result<usize, Failure> {
+    loop {
+        let answer = prompt(&format!("Use which bulb? [1-{count}]"))?;
+        match answer.parse::<usize>() {
+            Ok(n) if (1..=count).contains(&n) => return Ok(n - 1),
+            _ => println!("Please enter a number from 1 to {count}."),
+        }
     }
 }

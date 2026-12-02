@@ -88,7 +88,7 @@ Dependencies:
 
 ### Config file writing (`config_write.rs`)
 
-- `ensure_bulb(path, mac, ip, label)`. If the file is missing, it creates the parent directory and writes `DEFAULT_CONFIG_TOML` (a `const &str`, the commented example from the spec) with the `[bulb]` values filled in. If the file exists, it parses it with `toml_edit::DocumentMut`, sets only `bulb.mac`, `bulb.ip` and `bulb.label`, and writes it back atomically (write to a temporary file in the same directory, then rename).
+- `ensure_bulb(path, mac, ip, label)`. If the file has no `[bulb]` table, an empty one is inserted *as text* before the first table header, so the file's leading comment block stays above it. (Inserting it through `toml_edit` would put it above the header comment.) If the file is missing, it creates the parent directory and writes `DEFAULT_CONFIG_TOML` (a `const &str`, the commented example from the spec) with the `[bulb]` values filled in. If the file exists, it parses it with `toml_edit::DocumentMut`, sets only `bulb.mac`, `bulb.ip` and `bulb.label`, and writes it back atomically (write to a temporary file in the same directory, then rename).
 - `DEFAULT_CONFIG_TOML` is also what `Config::default()` parses. That keeps the documented defaults and the code defaults from drifting apart, and a test asserts it.
 
 ## Checklist
@@ -153,8 +153,8 @@ Dependencies:
   - Compare each status's colour with what the old scripts produced, and tweak the default hue and brightness values in `DEFAULT_CONFIG_TOML` if needed.
 
 ### Step 7: CLI setup and config writing
-- [ ] `config_write.rs` (`ensure_bulb`), as in the design section.
-- [ ] `lifx-status setup [--ip IP]`: scan, show the numbered table, prompt for a choice (or confirm when only one device is found), flash the bulb, write the config and print a summary. With `--ip`, it calls `Client::probe` on that address, which gets the MAC from the reply header and the label from `LightState`, and skips the scan.
+- [x] `config_write.rs` (`ensure_bulb`), as in the design section.
+- [x] `lifx-status setup [--ip IP]`: scan, show the numbered table, prompt for a choice (or confirm when only one device is found), flash the bulb, write the config and print a summary. With `--ip`, it calls `Client::probe` on that address, which gets the MAC from the reply header and the label from `LightState`, and skips the scan.
 - **Verify:**
   - Unit tests:
     - creating a new file produces a config that parses, with the `[bulb]` values set

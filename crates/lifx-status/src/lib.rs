@@ -9,6 +9,7 @@
 pub mod client;
 pub mod color;
 pub mod config;
+pub mod config_write;
 pub mod mac;
 pub mod protocol;
 pub mod status;
