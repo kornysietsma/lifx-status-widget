@@ -176,7 +176,7 @@ A lightbulb glyph drawn at runtime, tinted to the current state. It is **not** a
 | Unreachable | Outline bulb with a small slash or "?" badge |
 | Starting up | Outline bulb, as for Off |
 
-To implement this, ship a bulb-shaped alpha mask as a PNG in `assets/`, multiply it by the RGB colour into an RGBA buffer, and pass that to `tray_icon::Icon::from_rgba`. Rebuild the icon only when the colour actually changes.
+To implement this, **draw the bulb in code**, with no image assets: a simple antialiased shape of a round glass, a neck and a screw base, rendered into an RGBA buffer at the required size and colour and passed to `tray_icon::Icon::from_rgba`. The same renderer generates the app icon. Rebuild the icon only when the colour actually changes.
 
 Tooltip: `LIFX: Meeting`, `LIFX: Custom`, `LIFX: Off`, or `LIFX: unreachable`.
 
