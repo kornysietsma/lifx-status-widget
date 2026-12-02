@@ -138,8 +138,8 @@ Dependencies:
 - **Verify:** the quality gate passes. There are no automated network tests (per the spec), so this step's behaviour is checked through the CLI in Step 6. Code review check: no `unwrap()` on network results, and timeouts can't block for longer than `timeout × (retries+1)`.
 
 ### Step 6: CLI: scan, get, list, set, off (**the real-bulb milestone**)
-- [ ] `crates/cli` with clap subcommands `scan`, `get`, `list` and `off`. Any other word is treated as a status name. Load the config, map errors to exit codes (0 for success; 1 for usage, config or not-set-up errors; 2 for unreachable), and add a `-v` flag for debug logging to stderr.
-- [ ] `scan` prints the table from the spec, marks the configured bulb and notes any IP drift.
+- [x] `crates/cli` with clap subcommands `scan`, `get`, `list` and `off`. Any other word is treated as a status name. Load the config, map errors to exit codes (0 for success; 1 for usage, config or not-set-up errors; 2 for unreachable), and add a `-v` flag for debug logging to stderr.
+- [x] `scan` prints the table from the spec, marks the configured bulb and notes any IP drift.
 - **Verify (manual, against the real bulb):**
   - `lifx-status scan` lists the office bulb with MAC `d0:73:d5:5b:c3:8d`.
   - Before `setup` exists, hand-write `[bulb]` into `~/.config/lifx-status/config.toml`. Then:

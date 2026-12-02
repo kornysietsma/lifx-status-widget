@@ -7,7 +7,11 @@ license.workspace = true
 readme = "../../README.md"
 
 [dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
 lifx-status = { path = "../lifx-status" }
+log = "0.4.35"
+simplelog = "0.12.2"
 
 [[bin]]
 name = "lifx-status"

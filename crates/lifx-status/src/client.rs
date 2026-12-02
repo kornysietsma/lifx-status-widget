@@ -240,7 +240,8 @@ impl Client {
             )));
         };
         if bulb.addr != Some(found) {
-            info!("found {} at {found} (was {:?})", bulb.mac, bulb.addr);
+            let was = bulb.addr.map_or("unknown".to_string(), |a| a.to_string());
+            info!("found {} at {found} (was {was})", bulb.mac);
             bulb.addr = Some(found);
         }
         op(self, found, bulb.mac)
