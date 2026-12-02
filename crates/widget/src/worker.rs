@@ -221,6 +221,12 @@ pub fn run(path: PathBuf, rx: Receiver<Command>, send: impl Fn(Update)) {
         }
         if let Some(Command::Set(status)) = command {
             w.set(status);
+            // The bulb reports its *current* colour, so reading back mid-fade
+            // gives an in-between colour that matches no status (shown as
+            // Custom until the next poll). Wait for the fade to finish.
+            std::thread::sleep(Duration::from_millis(
+                u64::from(w.config.behaviour.fade_ms) + 150,
+            ));
         }
         send(Update::State(w.poll()));
     }
