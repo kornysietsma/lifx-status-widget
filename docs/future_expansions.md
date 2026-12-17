@@ -11,6 +11,12 @@ they're here in case I want them later.
 - **Meeting while the mic or camera is in use**, for Zoom or Meet calls. CoreAudio
   and CoreMediaIO have "device is running somewhere" properties.
 
+## Timed statuses
+
+- A notification a few minutes before a timed status ends, in case a meeting overruns.
+- `lifx-status meeting --for 1h`. The CLI exits straight away, so it would have to
+  hand the timer over to the widget.
+
 ## Refresh on wake
 
 The widget doesn't refresh when the Mac wakes from sleep, because `tao` has no

@@ -9,4 +9,5 @@
 
 pub mod icon;
 pub mod menu;
+pub mod timer;
 pub mod worker;

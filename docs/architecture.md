@@ -47,7 +47,8 @@ and `main.rs` is just event-loop plumbing.
 |---|---|
 | `icon.rs` | `WidgetState`; the bulb icon and the menu dots, drawn in code (signed-distance shapes, 4×4 supersampled) |
 | `menu.rs` | pure `model()` → rows, `click_for()` to decode clicks, and a decision-free `render()` |
-| `worker.rs` | the worker thread: polling, setting, config reload, plus the pure `next_state`/`optimistic` helpers |
+| `timer.rs` | timed statuses: what to go back to and when, saved to `timer.toml` (no bulb I/O) |
+| `worker.rs` | the worker thread: polling, setting, ending timed statuses, config reload, plus the pure `next_state`/`optimistic` helpers |
 | `main.rs` | logging, the `tao` event loop, tray icon, and routing events between menu, worker and view |
 
 `examples/render_icons.rs` writes all the icons as PNGs, along with a
@@ -84,7 +85,8 @@ sequenceDiagram
 ```
 
 1. The worker blocks on `rx.recv_timeout(poll_interval)`. A timeout *is* the
-   poll timer, so there's no separate timer thread.
+   poll timer, so there's no separate timer thread. When a
+   timed status is running, the wait is shortened to its end time if that's sooner.
 2. Every iteration first checks the config file's modification time. That's how
    `lifx-status setup`, or a hand edit, reaches a running widget.
 3. Updates reach the main thread through `EventLoopProxy::send_event`. The

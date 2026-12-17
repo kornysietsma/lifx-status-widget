@@ -66,7 +66,37 @@ const BASE_BARS: [(f32, f32, f32); 3] =
 
 /// Render the bulb as `size × size` straight RGBA.
 pub fn render_bulb(size: u32, style: BulbStyle) -> Vec<u8> {
-    render(size, |x, y| shade_bulb(x, y, style))
+    render(size, size, |x, y| shade_bulb(x, y, style))
+}
+
+/// Width of the tray icon, in units of its height, with a clock beside the bulb.
+const TIMED_WIDTH: f32 = 1.28;
+/// Tucked in below the widest part of the glass, to keep the icon narrow.
+const CLOCK_CENTRE: (f32, f32) = (1.02, 0.69);
+const CLOCK_RADIUS: f32 = 0.24;
+
+/// The menu-bar icon: the bulb, with a small clock to its right when `timed`.
+/// Returns the width (the clock makes it wider) and the RGBA.
+pub fn render_tray(height: u32, style: BulbStyle, timed: bool) -> (u32, Vec<u8>) {
+    if !timed {
+        return (height, render_bulb(height, style));
+    }
+    let width = (height as f32 * TIMED_WIDTH).round() as u32;
+    let rgba = render(width, height, |x, y| {
+        on_clock(x, y)
+            .then_some(GREY)
+            .or_else(|| shade_bulb(x, y, style))
+    });
+    (width, rgba)
+}
+
+/// A clock face outline, with hands at three o'clock.
+fn on_clock(x: f32, y: f32) -> bool {
+    let (cx, cy) = CLOCK_CENTRE;
+    let d = circle(x, y, CLOCK_CENTRE, CLOCK_RADIUS);
+    (d <= 0.0 && d > -0.065)
+        || on_segment(x, y, (cx, cy), (cx, cy - 0.13), 0.06)
+        || on_segment(x, y, (cx, cy), (cx + 0.10, cy), 0.06)
 }
 
 /// A menu item's dot: a status colour, or hollow for Off.
@@ -84,7 +114,7 @@ pub fn render_dot(size: u32, dot: Dot, checked: bool) -> Vec<u8> {
         Dot::Colour(_) => (255, 255, 255),
         Dot::Hollow => GREY,
     };
-    render(size, |x, y| {
+    render(size, size, |x, y| {
         if checked && on_tick(x, y) {
             return Some(tick_colour);
         }
@@ -123,18 +153,19 @@ fn luminance(c: Rgb) -> f32 {
     (0.299 * f32::from(c.0) + 0.587 * f32::from(c.1) + 0.114 * f32::from(c.2)) / 255.0
 }
 
-/// Supersample `shade` (which returns the colour at a unit-square point,
-/// or `None` for transparent) into straight RGBA.
-fn render(size: u32, shade: impl Fn(f32, f32) -> Option<Rgb>) -> Vec<u8> {
-    let mut out = Vec::with_capacity((size * size * 4) as usize);
+/// Supersample `shade` (which returns the colour at a point, or `None` for
+/// transparent) into straight RGBA. `y` runs 0-1 and `x` uses the same scale,
+/// so it goes past 1 when the image is wider than it is high.
+fn render(width: u32, height: u32, shade: impl Fn(f32, f32) -> Option<Rgb>) -> Vec<u8> {
+    let mut out = Vec::with_capacity((width * height * 4) as usize);
     let n = SUPERSAMPLE * SUPERSAMPLE;
-    for py in 0..size {
-        for px in 0..size {
+    for py in 0..height {
+        for px in 0..width {
             let (mut r, mut g, mut b, mut hits) = (0u32, 0u32, 0u32, 0u32);
             for sy in 0..SUPERSAMPLE {
                 for sx in 0..SUPERSAMPLE {
-                    let x = (px as f32 + (sx as f32 + 0.5) / SUPERSAMPLE as f32) / size as f32;
-                    let y = (py as f32 + (sy as f32 + 0.5) / SUPERSAMPLE as f32) / size as f32;
+                    let x = (px as f32 + (sx as f32 + 0.5) / SUPERSAMPLE as f32) / height as f32;
+                    let y = (py as f32 + (sy as f32 + 0.5) / SUPERSAMPLE as f32) / height as f32;
                     if let Some(c) = shade(x, y) {
                         r += u32::from(c.0);
                         g += u32::from(c.1);
@@ -244,6 +275,23 @@ mod tests {
         ] {
             assert_eq!(render_bulb(SIZE, style).len(), (SIZE * SIZE * 4) as usize);
         }
+    }
+
+    #[test]
+    fn timed_tray_icon_adds_a_clock_beside_an_unchanged_bulb() {
+        let style = BulbStyle::Filled((0, 217, 217));
+        let bulb = render_bulb(SIZE, style);
+        assert_eq!(render_tray(SIZE, style, false), (SIZE, bulb.clone()));
+
+        let (width, timed) = render_tray(SIZE, style, true);
+        assert!(width > SIZE);
+        assert_eq!(timed.len(), (width * SIZE * 4) as usize);
+        let at = |x: u32, y: u32| &timed[((y * width + x) * 4) as usize..][..4];
+        let (x, y) = glass_centre();
+        assert_eq!(at(x, y), pixel(&bulb, x, y));
+        let (cx, cy) = CLOCK_CENTRE;
+        let px = |v: f32| (v * SIZE as f32) as u32;
+        assert_eq!(at(px(cx), px(cy)), [GREY.0, GREY.1, GREY.2, 255]);
     }
 
     #[test]

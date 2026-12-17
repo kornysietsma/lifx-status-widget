@@ -21,11 +21,12 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 use tray_icon::menu::MenuEvent;
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-use widget::icon::{BulbStyle, WidgetState, icon_for, render_bulb};
+use widget::icon::{BulbStyle, WidgetState, icon_for, render_tray};
 use widget::menu::{self, Click};
+use widget::timer::TimerInfo;
 use widget::worker::{self, Command, Update};
 
-/// Menu-bar icon size in pixels: 18pt at @2x.
+/// Menu-bar icon height in pixels: 18pt at @2x.
 const ICON_PX: u32 = 36;
 
 fn log_file_path() -> Result<PathBuf> {
@@ -62,8 +63,9 @@ fn set_panic_hook() {
     }));
 }
 
-fn tray_icon(style: BulbStyle) -> Result<Icon> {
-    Icon::from_rgba(render_bulb(ICON_PX, style), ICON_PX, ICON_PX).context("building tray icon")
+fn tray_icon(style: BulbStyle, timed: bool) -> Result<Icon> {
+    let (width, rgba) = render_tray(ICON_PX, style, timed);
+    Icon::from_rgba(rgba, width, ICON_PX).context("building tray icon")
 }
 
 /// What the tray currently shows.
@@ -71,14 +73,16 @@ struct View {
     state: WidgetState,
     statuses: Vec<StatusDef>,
     config_error: bool,
+    timer: TimerInfo,
 }
 
 impl View {
     /// Redraw icon, tooltip and menu. Errors are logged, not fatal.
     fn show(&self, tray: &TrayIcon) {
-        let rows = menu::model(&self.state, &self.statuses, self.config_error);
+        let rows = menu::model(&self.state, &self.statuses, self.config_error, &self.timer);
+        let timed = menu::end_time(&self.state, &self.statuses, &self.timer).is_some();
         let result = (|| -> Result<()> {
-            tray.set_icon(Some(tray_icon(icon_for(&self.state))?))?;
+            tray.set_icon(Some(tray_icon(icon_for(&self.state), timed)?))?;
             tray.set_tooltip(Some(menu::tooltip(&rows)))?;
             tray.set_menu(Some(Box::new(menu::render(&rows)?)));
             Ok(())
@@ -111,7 +115,7 @@ fn main() -> Result<()> {
 
     // Kept alive for the life of the event loop: dropping it removes the icon.
     let tray = TrayIconBuilder::new()
-        .with_icon(tray_icon(BulbStyle::Outline)?)
+        .with_icon(tray_icon(BulbStyle::Outline, false)?)
         .build()
         .context("building tray icon")?;
 
@@ -119,6 +123,7 @@ fn main() -> Result<()> {
         state: WidgetState::Starting,
         statuses: Vec::new(),
         config_error: false,
+        timer: TimerInfo::default(),
     };
     view.show(&tray);
 
@@ -148,8 +153,20 @@ fn main() -> Result<()> {
                     // Show the choice straight away; the worker's read-back
                     // after setting corrects it if the bulb disagrees.
                     view.state = worker::optimistic(s, &view.statuses);
+                    view.timer = TimerInfo::default();
                     view.show(&tray);
                     let _ = tx.send(Command::Set(s));
+                }
+                Some(Click::EndNow) => {
+                    if let Some(s) = view.timer.revert {
+                        view.state = worker::optimistic(s, &view.statuses);
+                        view.timer = TimerInfo::default();
+                        view.show(&tray);
+                    }
+                    let _ = tx.send(Command::EndNow);
+                }
+                Some(Click::EndIn(mins)) => {
+                    let _ = tx.send(Command::EndIn(mins));
                 }
                 Some(Click::Refresh) => {
                     let _ = tx.send(Command::Refresh);
@@ -160,6 +177,12 @@ fn main() -> Result<()> {
                 if state != view.state {
                     info!("state: {state:?}");
                     view.state = state;
+                    view.show(&tray);
+                }
+            }
+            UserEvent::Worker(Update::Timer(timer)) => {
+                if timer != view.timer {
+                    view.timer = timer;
                     view.show(&tray);
                 }
             }

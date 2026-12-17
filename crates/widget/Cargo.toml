@@ -8,10 +8,13 @@ readme = "../../README.md"
 
 [dependencies]
 anyhow = "1.0.105"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 lifx-status = { path = "../lifx-status" }
 log = "0.4.35"
+serde = { version = "1.0.230", features = ["derive"] }
 simplelog = "0.12.2"
 tao = "0.35.3"
+toml = "1.2.3"
 # `muda` is deliberately *not* a direct dependency: `tray_icon::menu` re-exports
 # it wholesale. Declaring it here too could resolve a second muda version, and
 # muda's menu-event handling is process-global, so clicks would silently stop

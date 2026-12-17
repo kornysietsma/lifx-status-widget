@@ -28,6 +28,7 @@ retries = 3
 # Order here is menu order. `name` is what the CLI accepts (case-insensitive,
 # spaces/hyphens/underscores equivalent). Optional: aliases = ["dnd"]
 # hue: 0-360 degrees, saturation & brightness: 0.0-1.0, kelvin: 1500-9000
+# duration_mins (optional): the widget goes back to the previous status after this long.
 # "Off" is built in and always available.
 
 [[status]]
@@ -43,6 +44,7 @@ hue = 36           # LIFX's "orange"
 saturation = 1.0
 brightness = 0.5
 kelvin = 3500
+duration_mins = 60
 
 [[status]]
 name = "Chat"
@@ -64,6 +66,7 @@ hue = 0            # red
 saturation = 1.0
 brightness = 0.5
 kelvin = 3500
+duration_mins = 60
 "#;
 
 /// Names the CLI already uses (`off` is the built-in status; the rest are
@@ -119,6 +122,9 @@ pub struct StatusDef {
     pub saturation: f32,
     pub brightness: f32,
     pub kelvin: u16,
+    /// How long the widget keeps this status before going back to the
+    /// previous one. `None`: until changed. The CLI ignores it.
+    pub duration_mins: Option<u32>,
 }
 
 /// The file's shape: everything optional so a partial file falls back to defaults.
@@ -220,6 +226,9 @@ impl Config {
                     s.kelvin
                 ));
             }
+            if s.duration_mins.is_some_and(|m| !(1..=1440).contains(&m)) {
+                return Err(format!("status {n:?}: duration_mins must be 1-1440"));
+            }
             for name in std::iter::once(&s.name).chain(&s.aliases) {
                 let key = normalise(name);
                 if key.is_empty() {
@@ -317,6 +326,21 @@ kelvin = 3500
             let err = parse_err(&text);
             assert!(err.contains(expect), "{field}={value}: {err}");
         }
+    }
+
+    #[test]
+    fn duration_is_optional_and_range_checked() {
+        assert_eq!(
+            Config::parse(ONE_STATUS).unwrap().statuses[0].duration_mins,
+            None
+        );
+        let with = |v| format!("{ONE_STATUS}duration_mins = {v}\n");
+        assert_eq!(
+            Config::parse(&with(90)).unwrap().statuses[0].duration_mins,
+            Some(90)
+        );
+        assert!(parse_err(&with(0)).contains("duration_mins"));
+        assert!(parse_err(&with(1441)).contains("duration_mins"));
     }
 
     #[test]

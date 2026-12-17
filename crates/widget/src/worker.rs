@@ -13,11 +13,16 @@ use lifx_status::{
 use log::{info, warn};
 
 use crate::icon::WidgetState;
+use crate::timer::{Timer, TimerInfo};
 
 /// Requests from the main thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Set(StatusRef),
+    /// End the current status this many minutes from now, or never.
+    EndIn(Option<u32>),
+    /// End the current timed status now.
+    EndNow,
     Refresh,
 }
 
@@ -25,6 +30,7 @@ pub enum Command {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Update {
     State(WidgetState),
+    Timer(TimerInfo),
     /// The config was (re)loaded: rebuild the menu. `error` means the file
     /// is broken and the previous (or default) settings are still in use.
     Config {
@@ -97,6 +103,10 @@ struct Worker {
     config_error: bool,
     client: Option<Client>,
     bulb: Option<Bulb>,
+    timer: Timer,
+    /// The timer as last written to (or read from) `timer_path`.
+    saved_timer: Timer,
+    timer_path: PathBuf,
 }
 
 impl Worker {
@@ -109,6 +119,11 @@ impl Worker {
                 (Config::default(), true)
             }
         };
+        let timer_path = path.with_file_name("timer.toml");
+        let timer = Timer::load(&timer_path).unwrap_or_else(|e| {
+            warn!("ignoring {}: {e:#}", timer_path.display());
+            Timer::default()
+        });
         let mut w = Worker {
             path,
             watch,
@@ -116,6 +131,9 @@ impl Worker {
             config_error,
             client: None,
             bulb: None,
+            saved_timer: timer.clone(),
+            timer,
+            timer_path,
         };
         w.apply_config(config);
         w
@@ -185,13 +203,14 @@ impl Worker {
         next_state(result, &self.config)
     }
 
-    fn set(&mut self, status: StatusRef) {
+    /// Returns true if the bulb acknowledged the change.
+    fn set(&mut self, status: StatusRef) -> bool {
         let (Some(client), Some(bulb)) = (self.client.as_mut(), self.bulb.as_mut()) else {
             warn!(
                 "can't set {}: no bulb configured",
                 self.config.status_name(status)
             );
-            return;
+            return false;
         };
         let target = match (status, self.config.status_def(status)) {
             (StatusRef::Off, _) => Target::Off,
@@ -199,13 +218,58 @@ impl Worker {
             // A stale menu index: ignore it rather than guess (or turn off).
             (StatusRef::Configured(i), None) => {
                 warn!("ignoring click on status #{i}: not in the current config");
-                return;
+                return false;
             }
         };
         info!("setting {}", self.config.status_name(status));
         if let Err(e) = client.set(bulb, target, self.config.behaviour.fade_ms) {
             warn!("setting {} failed: {e}", self.config.status_name(status));
+            return false;
         }
+        true
+    }
+
+    /// The bulb reports its *current* colour, so reading back mid-fade
+    /// gives an in-between colour that matches no status (shown as
+    /// Custom until the next poll). Wait for the fade to finish.
+    fn wait_for_fade(&self) {
+        std::thread::sleep(Duration::from_millis(
+            u64::from(self.config.behaviour.fade_ms) + 150,
+        ));
+    }
+
+    /// Read the bulb, and set it back if the current status has run out.
+    fn refresh(&mut self) -> WidgetState {
+        let mut state = self.poll();
+        // Before checking the timer: a change made elsewhere cancels it.
+        self.timer.observe(&mut state, &self.config);
+        let reachable = matches!(state, WidgetState::Lit { .. } | WidgetState::Off);
+        if reachable && let Some(to) = self.timer.due(&self.config, SystemTime::now()) {
+            info!("timed status ended");
+            // If this fails the timer stays due, so the next poll retries.
+            if self.set(to) {
+                self.timer.reverted(to, &self.config);
+                self.wait_for_fade();
+                state = self.poll();
+                self.timer.observe(&mut state, &self.config);
+            }
+        }
+        self.save_timer();
+        state
+    }
+
+    fn save_timer(&mut self) {
+        if self.timer == self.saved_timer {
+            return;
+        }
+        if let Err(e) = self.timer.save(&self.timer_path) {
+            warn!("{}: {e:#}", self.timer_path.display());
+        }
+        self.saved_timer = self.timer.clone();
+    }
+
+    fn timer_update(&self) -> Update {
+        Update::Timer(self.timer.info(&self.config))
     }
 }
 
@@ -213,9 +277,11 @@ impl Worker {
 pub fn run(path: PathBuf, rx: Receiver<Command>, send: impl Fn(Update)) {
     let mut w = Worker::new(path);
     send(w.config_update());
-    send(Update::State(w.poll()));
+    send(Update::State(w.refresh()));
+    send(w.timer_update());
     loop {
-        let wait = Duration::from_secs(w.config.behaviour.poll_interval_secs);
+        let poll = Duration::from_secs(w.config.behaviour.poll_interval_secs);
+        let wait = w.timer.wait(poll, SystemTime::now());
         let command = match rx.recv_timeout(wait) {
             Ok(c) => Some(c),
             Err(RecvTimeoutError::Timeout) => None,
@@ -223,19 +289,31 @@ pub fn run(path: PathBuf, rx: Receiver<Command>, send: impl Fn(Update)) {
         };
         // Apply a click *before* reloading: the menu's status indices refer
         // to the config it was built from, not to a just-edited file.
-        if let Some(Command::Set(status)) = command {
-            w.set(status);
-            // The bulb reports its *current* colour, so reading back mid-fade
-            // gives an in-between colour that matches no status (shown as
-            // Custom until the next poll). Wait for the fade to finish.
-            std::thread::sleep(Duration::from_millis(
-                u64::from(w.config.behaviour.fade_ms) + 150,
-            ));
+        let now = SystemTime::now();
+        match command {
+            Some(Command::Set(status)) => {
+                let known = status == StatusRef::Off || w.config.status_def(status).is_some();
+                if known {
+                    w.timer.select(status, &w.config, now);
+                    // Show the end time without waiting for the bulb.
+                    send(w.timer_update());
+                }
+                w.set(status);
+                w.wait_for_fade();
+            }
+            Some(Command::EndIn(mins)) => {
+                w.timer.end_in(mins, &w.config, now);
+                send(w.timer_update());
+            }
+            // `refresh` below does the work.
+            Some(Command::EndNow) => w.timer.end_now(now),
+            Some(Command::Refresh) | None => {}
         }
         if w.reload_if_changed() {
             send(w.config_update());
         }
-        send(Update::State(w.poll()));
+        send(Update::State(w.refresh()));
+        send(w.timer_update());
     }
 }
 

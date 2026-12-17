@@ -11,7 +11,7 @@ API.
 
 ![Bulb icons on light and dark menu bars](docs/images/icons.png)
 
-*Menu-bar icons: the five default statuses, a custom colour, Off and Unreachable.*
+*Menu-bar icons: the five default statuses, a custom colour, Off and Unreachable, then three timed statuses.*
 
 > [!WARNING]
 > This is a personal tool! I am sharing it in case others find the code useful, but it
@@ -67,12 +67,13 @@ whenever its IP stops answering.
 
 The icon is a bulb tinted with the bulb's actual colour, an empty outline
 when it's off, and a slashed outline when it can't be reached (or isn't set up
-yet). Clicking it shows:
+yet). A small clock beside the bulb means the current status is timed. Clicking it shows:
 
 - **Status:** the current status name, "Custom" for a colour that matches no
   status (for example, one set from the LIFX phone app), "Bulb unreachable" or "Not set up".
 - **Each status**, with a coloured dot. The current one has a tick in its dot.
 - **Off**.
+- **Back to … now** and **Change end time**, while a timed status is running (see below).
 - **Refresh now**, which reads the bulb immediately.
 - **Quit**.
 
@@ -80,6 +81,19 @@ The widget reads the bulb every 30 seconds, so changes made from the
 phone app or the CLI show up within that time. It also notices edits to the config
 file without a restart. Its log is at `~/Library/Logs/LifxStatus.log`. To get
 debug logging, launch it with `RUST_LOG=debug`.
+
+### Timed statuses
+
+A status with `duration_mins` in the config (by default Meeting and Do Not Disturb, for an hour)
+ends by itself: the menu shows "Meeting until 1:00pm", and then the bulb goes
+back to the last untimed status. **Back to … now** ends it early, and **Change end
+time** picks a new end or removes it. Untimed statuses have **Set end time** instead.
+
+Picking another status, or changing the bulb from the phone app or the CLI, cancels the
+timer. If the Mac is asleep or the bulb is unreachable at the end time, the bulb
+is set back as soon as possible afterwards. A running timer is kept in `timer.toml`, next to the
+config file, so it survives a restart. Only the widget runs timers:
+`lifx-status meeting` sets an untimed status.
 
 ## The CLI
 
@@ -124,6 +138,7 @@ hue = 36
 saturation = 1.0
 brightness = 0.5
 kelvin = 3500
+duration_mins = 60         # optional: how long the widget keeps it (1-1440)
 ```
 
 If there are no `[[status]]` entries, you get the defaults: Working (cyan), Meeting (orange), Chat

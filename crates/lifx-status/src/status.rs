@@ -94,7 +94,8 @@ pub fn match_state(power: u16, color: &Hsbk, statuses: &[StatusDef]) -> Matched 
         })
 }
 
-fn colors_match(want: &Hsbk, got: &Hsbk) -> bool {
+/// Whether two colours look the same, allowing for the bulb's rounding.
+pub fn colors_match(want: &Hsbk, got: &Hsbk) -> bool {
     let close = |a: f32, b: f32| (a - b).abs() <= UNIT_TOLERANCE;
     if !close(want.sat, got.sat) || !close(want.bri, got.bri) {
         return false;
@@ -191,6 +192,7 @@ mod tests {
             saturation: 0.0,
             brightness: 0.8,
             kelvin: 2700,
+            duration_mins: None,
         };
         assert_eq!(
             matched(&c, 65535, color(200.0, 0.0, 0.8, 2750)),
